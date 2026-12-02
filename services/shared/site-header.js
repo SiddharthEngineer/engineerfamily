@@ -281,7 +281,8 @@
     }
     ef-site-header nav a:hover { color: #2a1f17; }
     ef-site-header nav a[aria-current="page"] { background: #f5ede0; color: #2a1f17; font-weight: 600; }
-    ef-site-header nav a:focus-visible { outline: 2px solid #3a3fa8; outline-offset: 2px; }
+    /* Inset: the nav scrolls sideways (overflow-x), so an outer ring would be clipped. */
+    ef-site-header nav a:focus-visible { outline: 2px solid #3a3fa8; outline-offset: -2px; }
     ef-site-header ef-profile { margin-left: auto; }
     @media (max-width: 420px) {
       ef-site-header .ef-site-header { gap: 8px; padding: 8px 12px; }
