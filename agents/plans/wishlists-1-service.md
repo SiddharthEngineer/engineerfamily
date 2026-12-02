@@ -1,5 +1,5 @@
 # Plan: Xmas Wishlists 1/2: `wishlists` service, DB, make targets, pins
-**Status:** ❌ Not started
+**Status:** 🟡 2026-12-02: all tasks built, PR open; the user reinstalls `scripts/vps/engineerfamily-deploy` (root) before the next deploy
 **Risk:** review (compose, Makefile, scripts)
 **Depends on:** xmas-gifts [wishlists-10-web-admin](https://github.com/SiddharthEngineer/xmas-gifts/blob/main/agents/plans/wishlists-10-web-admin.md) (the app image is complete)
 **Queue:** after xmas-gifts/wishlists-10-web-admin (queued by hand 2026-12-01)
@@ -75,7 +75,7 @@ Help text and `.PHONY` for every new target.
 React, `wishlists` container from `/srv/xmas-gifts-<env>`, sign-in required, families gate it"), the architecture list,
 and the make targets. ROADMAP: set this plan's row.
 **Validate:** `scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ## Validation
 - `scripts/validate.sh` passes.
