@@ -10,7 +10,7 @@ Every page except the dashboard: the header is the first child of `<body>`, and 
 ```html
 <script src="/shared/site-header.js" defer></script>
 <body>
-  <ef-site-header active="games"></ef-site-header>   <!-- active: games | strelitzia | (none) -->
+  <ef-site-header active="games"></ef-site-header>   <!-- active: games | strelitzia | wordle | wishlists | (none) -->
   …the page…
 </body>
 ```
@@ -25,12 +25,14 @@ The Strelitzia dashboard keeps its own bar and links, and places the pieces:
 </header>
 ```
 
-- `<ef-site-header active="games|strelitzia|wordle">`: a solid, full-width bar like the dashboard's top bar (white,
+- `<ef-site-header active="games|strelitzia|wordle|wishlists">`: a solid, full-width bar like the dashboard's top bar (white,
   1 px rule under it, `8px 16px` padding, about 53 px tall). It is not sticky: it scrolls away with the page. It holds
-  `<ef-home light>`, a `nav` with **Games** (`/games/`), **Strelitzia** (`/strelitzia/`) and **Wordle** (`/wordle/`) in the dashboard's link
-  style, and `<ef-profile light>` pushed right. The link named by `active` gets `aria-current="page"` and the
+  `<ef-home light>`, a `nav` with **Games** (`/games/`), **Strelitzia** (`/strelitzia/`), **Wordle** (`/wordle/`) and **Xmas Wishlists** (`/wishlists/`) in
+  the dashboard's link style, and `<ef-profile light>` pushed right. The link named by `active` gets `aria-current="page"` and the
   highlight. Light DOM (so `ef-site-header header nav` can be queried) styled by one `<style>` it adds to `<head>`, with
-  every rule scoped under `ef-site-header`. Always light, even in OS dark mode. Stays one row at phone width.
+  every rule scoped under `ef-site-header`. Always light, even in OS dark mode. Stays one row at phone width: under 420 px the last link reads **Wishlists**,
+  and when the links still don't fit (390 px signed out) the nav scrolls sideways, scrollbar hidden, with the active link
+  scrolled into view.
 - `<ef-home>`: a 36 px round button with a house icon, linking to `/` ("engineerfamily home"). The first thing in every
   header. `compact` is still accepted and does nothing.
 - `<ef-profile next="/path">`: asks `/auth/me` once per page (see `services/app/auth.py`). Signed out: a **Sign in**

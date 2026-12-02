@@ -47,7 +47,8 @@ drop the `hold` in `components.toml` and move the pin to the reviewed tag, add a
 `/wishlists/api/health` to `scripts/prod-release.sh`, then `make prod-release`; until then don't run a prod release
 of engineerfamily (it would ship the tab with no app behind it).
 **Validate:** `node --check services/shared/site-header.js && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit). Four links overflowed at 390 px signed out, so under 420 px the tab reads
+"Wishlists" and the nav scrolls sideways (active link kept in view).
 
 ## Validation
 - `scripts/validate.sh` passes.
