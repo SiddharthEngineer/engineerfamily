@@ -1,7 +1,7 @@
 // engineerfamily site header pieces, the same on every page (see README.md here):
 //   <ef-home [light]>                 the round home icon to /, first thing in the header
 //   <ef-profile [light] next="/path"> sign in, or initials + a menu that ends with Sign out, last thing in the header
-//   <ef-site-header active="games|strelitzia|wordle">  the whole bar (home, site links, profile) for every page but the dashboard
+//   <ef-site-header active="games|strelitzia|wordle|wishlists">  the whole bar (home, site links, profile) for every page but the dashboard
 // ef-home and ef-profile use Shadow DOM with their own fixed styles, so no page theme leaks in; `light` keeps them light
 // in OS dark mode. No build step; safe to load twice.
 (() => {
@@ -266,7 +266,10 @@
       min-width: 0;
       margin: 0;
       padding: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    ef-site-header nav::-webkit-scrollbar { display: none; }
     ef-site-header nav a {
       margin: 0;
       padding: 4px 10px;
@@ -278,12 +281,14 @@
     }
     ef-site-header nav a:hover { color: #2a1f17; }
     ef-site-header nav a[aria-current="page"] { background: #f5ede0; color: #2a1f17; font-weight: 600; }
-    ef-site-header nav a:focus-visible { outline: 2px solid #3a3fa8; outline-offset: 2px; }
+    /* Inset: the nav scrolls sideways (overflow-x), so an outer ring would be clipped. */
+    ef-site-header nav a:focus-visible { outline: 2px solid #3a3fa8; outline-offset: -2px; }
     ef-site-header ef-profile { margin-left: auto; }
     @media (max-width: 420px) {
       ef-site-header .ef-site-header { gap: 8px; padding: 8px 12px; }
       ef-site-header nav { gap: 0; }
       ef-site-header nav a { padding: 4px 8px; }
+      ef-site-header nav .ef-wide { display: none; }
     }
   `;
 
@@ -301,7 +306,8 @@
       }
       if (!this.querySelector('header.ef-site-header')) {
         this.innerHTML = `<header class="ef-site-header"><ef-home light></ef-home><nav aria-label="Site"><a
-          href="/games/" data-section="games">Games</a><a href="/strelitzia/" data-section="strelitzia">Strelitzia</a><a href="/wordle/" data-section="wordle">Wordle</a></nav><ef-profile
+          href="/games/" data-section="games">Games</a><a href="/strelitzia/" data-section="strelitzia">Strelitzia</a><a href="/wordle/" data-section="wordle">Wordle</a><a
+          href="/wishlists/" data-section="wishlists"><span class="ef-wide">Xmas </span>Wishlists</a></nav><ef-profile
           light></ef-profile></header>`;
       }
       this.markActive();
@@ -317,6 +323,22 @@
         if (link.dataset.section === active) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       });
+      this.revealActive();
+    }
+
+    // Too narrow for every link (a phone, signed out), the nav scrolls sideways: keep the active link in view, also
+    // once ef-profile has rendered and the nav has shrunk.
+    revealActive() {
+      const nav = this.querySelector('nav');
+      if (!nav) return;
+      if (!this.navObserver && window.ResizeObserver) {
+        this.navObserver = new ResizeObserver(() => this.revealActive());
+        this.navObserver.observe(nav);
+      }
+      const current = nav.querySelector('a[aria-current]');
+      if (!current) return;
+      const overflow = current.getBoundingClientRect().right - nav.getBoundingClientRect().right;
+      if (overflow > 0) nav.scrollLeft += overflow;
     }
   }
 

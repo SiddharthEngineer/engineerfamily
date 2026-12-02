@@ -132,6 +132,21 @@ Merging to `main` never ships prod: until the next `prod-release`, prod keeps ru
 The `prod` branch in `/srv/engineerfamily-prod` (tracking `origin/prod`) belongs to the deploy script, which recreates it on
 every deploy. Don't `git pull` there: it can only bring in what the last deploy pushed to `origin/prod`.
 
+#### Wishlists go-live
+
+Prod already has the `/wishlists/` nginx config and the "Xmas Wishlists" header tab, but the `wishlists` service is off
+(compose profile `wishlists`) and its pin is on `hold` in `components.toml`. **Until go-live, don't run a prod release of
+engineerfamily**: it would ship the tab with no app behind it (nginx answers 502). After the user's preprod review:
+
+1. In `/srv/engineerfamily-prod/.env`: `WISHLISTS_DB_PASSWORD=` a fresh `openssl rand -hex 24`, and `wishlists` added to
+   `COMPOSE_PROFILES`.
+2. `make wishlists-db-init` (creates the `wishlists` role and DB with that password).
+3. In `components.toml`, drop the `hold` line under `[wishlists]` and move its pin to the reviewed xmas-gifts tag.
+4. In `scripts/prod-release.sh`, add a health check for `$site/wishlists/api/health` (`json_ok`, like Wordle's; prod's
+   Everyone has Site, so it passes the gate) and list it in the dry-run line.
+5. Merge that PR, then `make prod-release`, and check `curl -s https://engineerfamily.net/wishlists/api/health` from
+   outside.
+
 #### Site permissions setup (ROADMAP M2)
 
 The site permissions (README.md, **Site permissions**) need their DB and `.env` values in each env. Until then the app
