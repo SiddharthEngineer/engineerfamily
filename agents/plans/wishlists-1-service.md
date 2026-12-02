@@ -1,5 +1,5 @@
 # Plan: Xmas Wishlists 1/2: `wishlists` service, DB, make targets, pins
-**Status:** ❌ Not started
+**Status:** 🟡 2026-12-02: all tasks built, PR open; the user reinstalls `scripts/vps/engineerfamily-deploy` (root) before the next deploy
 **Risk:** review (compose, Makefile, scripts)
 **Depends on:** xmas-gifts [wishlists-10-web-admin](https://github.com/SiddharthEngineer/xmas-gifts/blob/main/agents/plans/wishlists-10-web-admin.md) (the app image is complete)
 **Queue:** after xmas-gifts/wishlists-10-web-admin (queued by hand 2026-12-01)
@@ -40,7 +40,7 @@ tag, prod follows a `components.toml` pin. No routing yet (plan 2/2). Prod stays
 `dashboard`). Preprod nginx `depends_on` gains `wishlists`; prod's doesn't. Prod service: `profiles: ["wishlists"]`.
 `.env.template`: a Wishlists section with both passwords (empty) and `COMPOSE_PROFILES` note.
 **Validate:** `scripts/validate.sh` → every compose `config -q` PASS
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ### Task 2: DB init script and make targets
 **Runs:** unattended
@@ -55,7 +55,7 @@ container). `preprod-deploy`: accept `wishlists=` like `wordle=`, export `XMAS_P
 init script for preprod when `WISHLISTS_DB_PASSWORD_PREPROD` is in the preprod `.env` (print a skip line otherwise).
 Help text and `.PHONY` for every new target.
 **Validate:** `bash -n scripts/init-wishlists-db.sh && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ### Task 3: Pins and release scripts
 **Runs:** unattended
@@ -66,7 +66,7 @@ Help text and `.PHONY` for every new target.
 `[release]`); no prod health check for it yet (comment: added at go-live). `prod-changes.sh`: map `wishlists` to
 `/srv/xmas-gifts-prod` and `~/src/xmas-gifts` (its checkout names don't follow `<Repo>` from the component name).
 **Validate:** `bash -n scripts/*.sh && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit; also maps `wishlists` in `scripts/vps/engineerfamily-deploy`, which refuses unknown components)
 
 ### Task 4: Docs
 **Runs:** unattended
@@ -75,7 +75,7 @@ Help text and `.PHONY` for every new target.
 React, `wishlists` container from `/srv/xmas-gifts-<env>`, sign-in required, families gate it"), the architecture list,
 and the make targets. ROADMAP: set this plan's row.
 **Validate:** `scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ## Validation
 - `scripts/validate.sh` passes.

@@ -193,7 +193,7 @@ echo "ok  (f) sync exit 3 for wordle: stops with the M4 hint"
 # and the release-pins commands; no branch, PR, deploy or promote.
 release y --dry-run
 expect g "exit 0" [ "$rc" = 0 ]
-expect g "sync dry" [ "$(calls 'versions sync .* --dry-run')" = 3 ]
+expect g "sync dry" [ "$(calls 'versions sync .* --dry-run')" = 4 ]
 expect g "no prompt" lacks "Ship "
 expect g "preview" has "strelitzia: v1.0.0 → v1.2.0 (newest tag, pinned by this release)"
 expect g "target main" has "engineerfamily: v1.0.0 → main"

@@ -16,9 +16,11 @@ services:
       - app
       - strelitzia
       - wordle
+      - wishlists
     networks:
       - web
       - dashboard
+      - wishlists
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:80/healthz || exit 1"]
       interval: 30s
@@ -98,6 +100,7 @@ services:
       - web
       - dashboard
       - sitedb
+      - wishlists
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U umami"]
       interval: 10s
@@ -136,12 +139,32 @@ services:
     networks:
       - web
 
+  # ─── Xmas Wishlists (no route yet; preprod.engineerfamily.net/wishlists/ comes with its nginx location) ───
+  # Built from /srv/xmas-gifts-preprod, a detached checkout of SiddharthEngineer/xmas-gifts (its newest tag by default);
+  # `make preprod-wishlists-deploy` moves it (or `make preprod-deploy` rebuilds it with the rest). Own wishlists_preprod DB.
+  wishlists:
+    build:
+      context: ../xmas-gifts-preprod
+    restart: unless-stopped
+    environment:
+      - WISHLISTS_DATABASE_URL=postgresql+psycopg://wishlists:${WISHLISTS_DB_PASSWORD_PREPROD}@postgres-db:5432/wishlists_preprod
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    mem_limit: 256m
+    # Only on `wishlists` (nginx, postgres-db), so nothing else can send it X-Auth-Request-* headers. Egress still works.
+    networks:
+      - wishlists
+
 networks:
   # nginx, strelitzia and postgres-db only: strelitzia trusts X-Auth-Request-* headers, which only nginx may set.
   dashboard:
     driver: bridge
   # app and postgres-db only: the site permissions DB, without putting app on dashboard.
   sitedb:
+    driver: bridge
+  # nginx, wishlists and postgres-db only: wishlists trusts X-Auth-Request-* headers, which only nginx may set.
+  wishlists:
     driver: bridge
 
 volumes:

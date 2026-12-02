@@ -10,6 +10,7 @@ Each family member has their own subdomain under `engineerfamily.net`.
 | `umami.engineerfamily.net` | Siddharth | Umami |
 | `engineerfamily.net/strelitzia/` | Siddharth | Static (nginx): Strelitzia homepage + privacy policy for its Google OAuth consent screen; `/strelitzia/dashboard/` = Strelitzia job dashboard (FastAPI + React, site sign-in via nginx `auth_request`). `strelitzia.` and `applypilot.engineerfamily.net` 301 here, `/app/…` to `/strelitzia/dashboard/…`. |
 | `engineerfamily.net/wordle/` | Siddharth | Wordle solver (FastAPI, `wordle` container built from `/srv/Wordle-prod`). Public, no sign-in; nginx rate-limits `/wordle/api/` per visitor (`CF-Connecting-IP`). |
+| `engineerfamily.net/wishlists/` | Siddharth | Xmas Wishlists (FastAPI + React, `wishlists` container built from `/srv/xmas-gifts-<env>`, repo xmas-gifts). Sign-in required; families gate what each member sees. Not routed yet (wishlists-2-route), and off on prod until go-live (compose profile `wishlists`). |
 
 ---
 
@@ -22,7 +23,9 @@ Internet → Cloudflare (DNS + SSL + CDN) → Hetzner VPS
                          ├── umami (opt-in profile)
                          ├── strelitzia (job dashboard, built from /srv/Strelitzia-prod; nginx /strelitzia/dashboard/)
                          ├── wordle (Wordle solver, built from /srv/Wordle-prod; nginx /wordle/, public)
-                         └── postgres-db (Postgres for umami and Strelitzia's `strelitzia` DB on 127.0.0.1:5432, see `make strelitzia-db-init`)
+                         ├── wishlists (Xmas Wishlists, built from /srv/xmas-gifts-prod; profile `wishlists` until go-live)
+                         └── postgres-db (Postgres for umami, Strelitzia's `strelitzia` DB on 127.0.0.1:5432 and the `wishlists`
+                             DB, see `make strelitzia-db-init` and `make wishlists-db-init`)
 ```
 
 Routing for site pages is managed in Flask (`services/app/app.py`).
@@ -185,6 +188,9 @@ make logs            # tail all logs
 make restart         # rebuild + restart changed services
 make preprod-deploy ref=main  # put main (or ref=<tag|branch>) on preprod
 make preprod-up      # restart preprod as checked out
+make preprod-wishlists-deploy  # Xmas Wishlists alone on preprod at its newest tag (or ref=<tag|branch>)
+make preprod-wishlists-seed member=<email>  # demo wishlists data for that member on preprod
+make wishlists-deploy  # prod Xmas Wishlists at its pin (after go-live); wishlists-db-init creates its DB
 make run-app         # run Flask locally without Docker
 make run-streamlit   # run Streamlit locally without Docker
 ```

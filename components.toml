@@ -11,3 +11,10 @@ repo = "SiddharthEngineer/Wordle"
 tag = "v1.1.0"
 service = "wordle"
 # hold = "reason"   # optional: prod-release leaves this pin alone and lists the reason
+
+# Xmas Wishlists. Its checkouts are /srv/xmas-gifts-<env> and its runner repo is xmas-gifts (not the component name).
+[wishlists]
+repo = "SiddharthEngineer/xmas-gifts"
+tag = "v0.1.0"
+service = "wishlists"
+hold = "go-live after the user's preprod review (xmas-gifts ROADMAP X3)"
