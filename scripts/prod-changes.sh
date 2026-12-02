@@ -12,7 +12,8 @@
 # on, else the newest vX.Y.Z tag. Then `not in it:`, what origin/main has after a target tag.
 # Each child: the tag (else the short sha) its prod checkout is on → the target's pin or the newest tag, logged from its
 # dev clone; `held: <reason>` for a child with `hold`. Checkouts: $<NAME>_PROD_DIR (default /srv/<Repo>-prod) and
-# $<NAME>_DEV_DIR (default ~/src/<Repo>), e.g. STRELITZIA_PROD_DIR and WORDLE_DEV_DIR; the preview skips a child whose
+# $<NAME>_DEV_DIR (default ~/src/<Repo>), e.g. STRELITZIA_PROD_DIR and WORDLE_DEV_DIR (wishlists: XMAS_PROD_DIR and
+# XMAS_DEV_DIR, default /srv/xmas-gifts-prod and ~/src/xmas-gifts); the preview skips a child whose
 # checkout is missing, --plan fails.
 #
 # --plan prints only tab-separated lines, engineerfamily first (scripts/prod-release.sh reads them):
@@ -78,6 +79,7 @@ newer() {  # newer <a> <b>: a is a later vX.Y.Z than b
 dirs_of() {  # dirs_of <name> <github repo>: sets prod_dir, dev_dir and their variable names
     local upper
     upper=$(tr '[:lower:]-' '[:upper:]_' <<<"$1")
+    [ "$1" != wishlists ] || upper=XMAS  # its checkouts are named for the repo, xmas-gifts, like the Makefile's XMAS_*
     prod_var=${upper}_PROD_DIR
     dev_var=${upper}_DEV_DIR
     prod_dir=${!prod_var:-/srv/${2##*/}-prod}

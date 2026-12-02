@@ -24,6 +24,7 @@ pins() {
     case "$name" in
       strelitzia) cdir=/srv/Strelitzia-$env ;;
       wordle)     cdir=/srv/Wordle-$env ;;
+      wishlists)  cdir=/srv/xmas-gifts-$env ;;
       *) echo "unknown component '$name' in components.toml" >&2; exit 1 ;;
     esac
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag '$tag' for $name" >&2; exit 1; }

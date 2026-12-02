@@ -6,7 +6,7 @@
 #
 # Per component: the <name>= override, else its `preprod` key, else its newest vX.Y.Z tag on origin; each goes through
 # scripts/preprod-ref.sh (exit 2 if refused). Prints name<TAB>checkout<TAB>ref to check out<TAB>asked<TAB>override|preprod
-# key|newest. Checkouts: $STRELITZIA_PREPROD_DIR and $WORDLE_PREPROD_DIR (default /srv/<Repo>-preprod).
+# key|newest. Checkouts: $STRELITZIA_PREPROD_DIR, $WORDLE_PREPROD_DIR and $XMAS_PREPROD_DIR (default /srv/<Repo>-preprod).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,6 +32,7 @@ while IFS=$'\t' read -r name _repo _tag _service; do
     case $name in
         strelitzia) dir=${STRELITZIA_PREPROD_DIR:-/srv/Strelitzia-preprod} ;;
         wordle) dir=${WORDLE_PREPROD_DIR:-/srv/Wordle-preprod} ;;
+        wishlists) dir=${XMAS_PREPROD_DIR:-/srv/xmas-gifts-preprod} ;;
         *) echo "unknown component '$name' in components.toml" >&2; exit 1 ;;
     esac
     if [ -n "${over[$name]:-}" ]; then

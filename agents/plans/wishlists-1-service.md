@@ -66,7 +66,7 @@ Help text and `.PHONY` for every new target.
 `[release]`); no prod health check for it yet (comment: added at go-live). `prod-changes.sh`: map `wishlists` to
 `/srv/xmas-gifts-prod` and `~/src/xmas-gifts` (its checkout names don't follow `<Repo>` from the component name).
 **Validate:** `bash -n scripts/*.sh && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit; also maps `wishlists` in `scripts/vps/engineerfamily-deploy`, which refuses unknown components)
 
 ### Task 4: Docs
 **Runs:** unattended

@@ -4,7 +4,7 @@
 #
 #   PROD='docker compose -p engineerfamily …' [GH=gh] scripts/prod-release.sh [--dry-run] [vX.Y.Z]
 #
-# 1. agent-runner versions sync for engineerfamily, strelitzia and wordle (exit 3 or 4: stop, see ROADMAP M4).
+# 1. agent-runner versions sync for engineerfamily, strelitzia, wordle and xmas-gifts (exit 3 or 4: stop, see ROADMAP M4).
 # 2. scripts/prod-changes.sh --plan [vX.Y.Z]. With no vX.Y.Z, each child without `hold` whose newest tag is newer than
 #    main's pin moves (the target is main); else the newest vX.Y.Z tag, or the given one, with its pins as tagged.
 #    Older than prod's tag: refused (roll back with make deploy-prod ref=…). Nothing moved: "Nothing to ship."
@@ -40,7 +40,7 @@ die() { echo "prod-release: $*" >&2; exit 1; }
 # ─── 1. tags and pre-releases up to date ────────────────
 sync_args=()
 [ "$dry" = 0 ] || sync_args=(--dry-run)
-for repo in engineerfamily strelitzia wordle; do
+for repo in engineerfamily strelitzia wordle xmas-gifts; do
     rc=0
     agent-runner versions sync "$repo" ${sync_args[@]+"${sync_args[@]}"} || rc=$?
     case $rc in
@@ -95,7 +95,8 @@ bash scripts/prod-changes.sh ${asked:+"$asked"}
 echo
 promotes=()     # "repo tag": engineerfamily unless prod already runs its (promoted) tag, and each moved child
 [ "$site_rel" = same ] || [ "$tag" = main ] || promotes+=("engineerfamily $tag")
-for m in ${moved[@]+"${moved[@]}"}; do promotes+=("${m%%$'\t'*} ${m#*$'\t'}"); done
+runner_repo() { case $1 in wishlists) echo xmas-gifts ;; *) echo "$1" ;; esac; }  # component → agent-runner repo
+for m in ${moved[@]+"${moved[@]}"}; do promotes+=("$(runner_repo "${m%%$'\t'*}") ${m#*$'\t'}"); done
 if [ "$dry" = 1 ]; then
     echo "Dry run. Would run:"
     if [ "$tag" = main ]; then
@@ -195,6 +196,7 @@ check "$site/healthz" http_200 "$site/healthz" \
     && check "$site/strelitzia/privacy" http_200 "$site/strelitzia/privacy" \
     && check "$site/wordle/api/health" json_ok "$site/wordle/api/health" \
     || die "a health check failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
+# No wishlists check yet: its service is behind a compose profile until go-live, which adds $site/wishlists/api/health.
 
 # ─── 6. promote what moved ──────────────────────────────
 for i in "${!promotes[@]}"; do

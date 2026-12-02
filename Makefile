@@ -318,7 +318,7 @@ preprod-applypilot-logs: preprod-strelitzia-logs
 # Read-only: what prod-release would ship next (main with the children at their newest tags, or the newest tag, or
 # v=X.Y.Z), with PR links: engineerfamily since prod's release, and each child from what prod runs to its new pin.
 prod-changes:
-	@STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) GH='$(GH)' \
+	@STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) XMAS_PROD_DIR=$(XMAS_PROD_DIR) GH='$(GH)' \
 		bash $(CURDIR)/scripts/prod-changes.sh $(if $(v),v$(patsubst v%,%,$(v)))
 
 # scripts/prod-release.sh: sync tags, preview, one y/N, the release-pins PR if a child has a newer tag (merged and tagged),
@@ -327,6 +327,7 @@ prod-changes:
 prod-release:
 	@$(MAKE) check-github-cli
 	@PROD='$(PROD)' GH='$(GH)' STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) \
+		XMAS_PROD_DIR=$(XMAS_PROD_DIR) \
 		bash $(CURDIR)/scripts/prod-release.sh $(if $(filter 1 yes true,$(dry)),--dry-run) $(if $(v),v$(patsubst v%,%,$(v)))
 
 deploy-prod:
