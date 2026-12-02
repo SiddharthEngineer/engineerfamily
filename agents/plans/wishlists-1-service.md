@@ -55,7 +55,7 @@ container). `preprod-deploy`: accept `wishlists=` like `wordle=`, export `XMAS_P
 init script for preprod when `WISHLISTS_DB_PASSWORD_PREPROD` is in the preprod `.env` (print a skip line otherwise).
 Help text and `.PHONY` for every new target.
 **Validate:** `bash -n scripts/init-wishlists-db.sh && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ### Task 3: Pins and release scripts
 **Runs:** unattended
