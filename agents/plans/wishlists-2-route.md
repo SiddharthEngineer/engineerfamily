@@ -34,7 +34,7 @@ user's review. Prod gets the same config, inert until the user's go-live.
 four (plus Host and X-Forwarded-*), and a nested `location /wishlists/assets/` with `auth_request off` and the four
 identity headers set to `""`. In each 127.0.0.1 health server: `location = /wishlists/api/health` with no identity.
 **Validate:** `scripts/validate.sh` → `nginx -t` PASS for every conf
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit). Prod has no 127.0.0.1 health server, so the health location is preprod-only.
 
 ### Task 2: Header tab and docs
 **Runs:** unattended
