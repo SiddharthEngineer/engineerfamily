@@ -1,5 +1,5 @@
 # Plan: Xmas Wishlists 2/2: nginx `/wishlists/`, the header tab, preprod review
-**Status:** ❌ Not started
+**Status:** ✅ 2026-12-02: built; preprod review and go-live are the user's
 **Risk:** review (nginx confs; identity headers)
 **Depends on:** [wishlists-1-service](wishlists-1-service.md)
 **Queue:** after engineerfamily/wishlists-1-service (queued by hand 2026-12-01)
