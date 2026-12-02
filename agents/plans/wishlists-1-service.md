@@ -40,7 +40,7 @@ tag, prod follows a `components.toml` pin. No routing yet (plan 2/2). Prod stays
 `dashboard`). Preprod nginx `depends_on` gains `wishlists`; prod's doesn't. Prod service: `profiles: ["wishlists"]`.
 `.env.template`: a Wishlists section with both passwords (empty) and `COMPOSE_PROFILES` note.
 **Validate:** `scripts/validate.sh` → every compose `config -q` PASS
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit)
 
 ### Task 2: DB init script and make targets
 **Runs:** unattended

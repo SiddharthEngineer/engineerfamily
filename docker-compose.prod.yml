@@ -9,11 +9,13 @@ services:
       - ./services/nginx/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
       - ./services/strelitzia:/usr/share/nginx/strelitzia:ro
       - ./services/shared:/usr/share/nginx/shared:ro
+    # Not wishlists: it sits behind a profile until go-live, and a profiled-out dependency fails `config`.
     depends_on:
       - app
     networks:
       - web
       - dashboard
+      - wishlists
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost/healthz || exit 1"]
       interval: 30s
@@ -85,7 +87,8 @@ services:
       - web
 
   # Postgres for umami (its superuser), Strelitzia (role and DBs `strelitzia`, `strelitzia_test`; make strelitzia-db-init)
-  # and site permissions (role and DB `engineerfamily`; make site-db-init).
+  # site permissions (role and DB `engineerfamily`; make site-db-init) and Xmas Wishlists (role and DB `wishlists`;
+# make wishlists-db-init).
   postgres-db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -102,6 +105,7 @@ services:
       - web
       - dashboard
       - sitedb
+      - wishlists
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U umami"]
       interval: 10s
@@ -143,12 +147,34 @@ services:
     networks:
       - web
 
+  # ─── Xmas Wishlists (no route yet; engineerfamily.net/wishlists/ comes with its nginx location) ───
+  # Built from /srv/xmas-gifts-prod, a detached commit of SiddharthEngineer/xmas-gifts; `make wishlists-deploy` moves it.
+  # Behind the `wishlists` profile until go-live (prod's .env adds it to COMPOSE_PROFILES): the pin's starting tag has
+  # no Dockerfile, and the app isn't reviewed for prod yet.
+  wishlists:
+    profiles: [wishlists]
+    build:
+      context: ../xmas-gifts-prod
+    restart: unless-stopped
+    environment:
+      - WISHLISTS_DATABASE_URL=postgresql+psycopg://wishlists:${WISHLISTS_DB_PASSWORD}@postgres-db:5432/wishlists
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    mem_limit: 256m
+    # Only on `wishlists` (nginx, postgres-db), so nothing else can send it X-Auth-Request-* headers. Egress still works.
+    networks:
+      - wishlists
+
 networks:
   # nginx, strelitzia and postgres-db only: strelitzia trusts X-Auth-Request-* headers, which only nginx may set.
   dashboard:
     driver: bridge
   # app and postgres-db only: the site permissions DB, without putting app on dashboard.
   sitedb:
+    driver: bridge
+  # nginx, wishlists and postgres-db only: wishlists trusts X-Auth-Request-* headers, which only nginx may set.
+  wishlists:
     driver: bridge
 
 volumes:
