@@ -1,7 +1,7 @@
 # engineerfamily deploys
 
-How engineerfamily releases and deploys work: versions and releases, the header's version text, preprod and prod deploys, the deploy workflow, and
-the VPS layout. Moved here from `README.md` on 2026-10-19 (ef-agents-layout). Prod deploys are always the user's call.
+How engineerfamily releases and deploys work: versions and releases, the header's version text, preprod and prod deploys, the prod deploy script,
+and the VPS layout. Moved here from `README.md` on 2026-10-19 (ef-agents-layout). Prod deploys are always the user's call.
 Before a prod deploy, `make prod-changes` shows what will ship.
 
 ### Versions and releases
@@ -18,7 +18,7 @@ Since E11 (2026-10-23) versions come from the runner (agent-runner `versions`, o
 Plan or doc commits pushed straight to `main` get no tag. The old `v*-preprod` tags and `release-v*` branches stay as
 history; nothing creates them any more.
 
-`prod` is the deployment state branch: it points to what prod runs, and the deploy workflow moves it. The `preprod`
+`prod` is the deployment state branch: it points to what prod runs, and `scripts/deploy-prod.sh` moves it. The `preprod`
 branch is just the local branch name in `/srv/engineerfamily-preprod`; `git -C /srv/engineerfamily-preprod log -1` is
 the source of truth for what preprod runs.
 
@@ -95,7 +95,7 @@ make prod-release            # the children's newest tags via a release-pins PR,
 ```
 
 One engineerfamily tag is the site's version: its `components.toml` pins say which Strelitzia and Wordle it runs, and one
-`deploy.yml` run builds them all. `make prod-release` (`scripts/prod-release.sh`):
+prod deploy (`scripts/deploy-prod.sh`) builds them all. `make prod-release` (`scripts/prod-release.sh`):
 
 1. `agent-runner versions sync` for engineerfamily, strelitzia and wordle (tags any merge not tagged yet). Exit 3 (waiting
    for a promote) or 4 (not set up for releases) stops it, with a pointer to ROADMAP M4.
@@ -112,7 +112,8 @@ One engineerfamily tag is the site's version: its `components.toml` pins say whi
    `release-pins`, made by your `gh` login), `gh pr checks --watch`, `gh pr merge --merge --delete-branch`, then
    `agent-runner versions sync engineerfamily` tags the merge and that tag ships. Red CI or a failed merge stops here,
    naming the PR; nothing is deployed or promoted.
-4. Triggers `deploy.yml` and waits for the run (`gh run watch`). A failed run promotes nothing.
+4. `scripts/deploy-prod.sh <tag>` on the VPS (below, **How a prod deploy works**). A failed deploy promotes nothing and
+   prints `make deploy-prod ref=<prod's tag>`.
 5. Health checks, 6 tries 10 s apart: `https://engineerfamily.net/healthz` → 200; Strelitzia's
    `/strelitzia/dashboard/api/health` inside its container (the dashboard is behind the Site gate); `/strelitzia/privacy`
    → 200; `/wordle/api/health` → `"ok": true`. A failure promotes nothing and prints `make deploy-prod ref=<prod's tag>`.
@@ -120,8 +121,8 @@ One engineerfamily tag is the site's version: its `components.toml` pins say whi
    <child> <pin>` for each child whose pin moved, so no Latest release names a version that isn't on prod. A failed
    promote prints the ones still to run. It ends with `✓ <tag> on prod: strelitzia <pin>, wordle <pin>`.
 
-**Rollback:** `make deploy-prod ref=<older tag>`. It triggers the same workflow, which checks the children out at that
-tag's pins too, so they roll back with it; it promotes nothing, so the Latest releases keep naming the versions you rolled
+**Rollback:** `make deploy-prod ref=<older tag>`. It runs the same `scripts/deploy-prod.sh`, which checks the children
+out at that tag's pins too, so they roll back with it; it promotes nothing, so the Latest releases keep naming the versions you rolled
 back from until the next `prod-release`.
 
 **Hand fixes:** `make strelitzia-deploy` / `make wordle-deploy` rebuild one child outside a release. They leave prod off
@@ -151,12 +152,17 @@ anything. Real addresses go only in the `/srv` `.env` files, never in the repo, 
 3. Check from outside: signed out, `https://preprod.engineerfamily.net/` answers 401 (the "Sign in to continue" page),
    and `/privacy`, `/strelitzia/privacy`, `/healthz` and `/shared/site-header.js` answer 200.
 
-#### How the workflow works
+#### How a prod deploy works
 
-1. Resolves `ref` as a tag or branch commit on origin.
-2. Force-resets the deployment state branch (`preprod` or `prod`) to that commit.
-3. SSHs into the VPS as `deploy`, which runs `scripts/vps/engineerfamily-deploy`: fetch, `checkout -B <env> origin/<env>`,
-   `reset --hard`, `site-version.sh` (as `deploy`), `up -d --build --remove-orphans`, then recreate nginx (its conf is a single-file bind mount).
+There is no GitHub workflow: SSH to the VPS is tailnet-only since 2026-12-05, so GitHub's runners can't reach it (#104).
+`make deploy-prod ref=<tag|branch>` and `make prod-release` step 4 run `scripts/deploy-prod.sh` from the dev clone:
+
+1. Resolves `ref` as a tag, else a branch, on origin (never a bare sha).
+2. Force-pushes that commit to `origin/prod`, the deployment state branch, from the dev clone.
+3. `sudo /usr/local/sbin/engineerfamily-deploy deploy prod` (`scripts/vps/engineerfamily-deploy`, as root): fetch,
+   `checkout -B prod origin/prod`, `reset --hard`, the children at their pins, `site-version.sh` (git as `deploy`), `up -d
+   --build --remove-orphans`, then recreate nginx (its conf is a single-file bind mount).
+4. Checks `/srv/engineerfamily-prod` is at that commit, then `engineerfamily-deploy status prod`. Any failure exits non-zero.
 
 ---
 

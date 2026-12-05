@@ -1,5 +1,9 @@
 # Plan: the site header shows what's deployed, and prod deploys promote the GitHub release
 **Status:** ✅ Done 2026-10-23, except `agents/runner.toml` `[release]` and the settings deny entries (Left for you)
+
+> **2026-12-05:** `.github/workflows/deploy.yml` is gone (#104): SSH to the VPS is tailnet-only. Prod deploys run on
+> the VPS with `scripts/deploy-prod.sh` (`make deploy-prod`, `make prod-release`). Mentions of `deploy.yml` below are history.
+
 **Risk:** review (every page's header; `Makefile`, `scripts/`, `agents/runner.toml`)
 **Depends on:** E3 [site-header-bar](site-header-bar.md) (same header file; queue order), agent-runner A21
 [runner-15-versions](https://github.com/SiddharthEngineer/agent-runner/blob/main/agents/plans/runner-15-versions.md)

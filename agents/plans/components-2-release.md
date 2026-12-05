@@ -1,5 +1,9 @@
 # Plan: `make prod-release` ships one engineerfamily tag with its pins and promotes every release it moved
 **Status:** ✅ 2026-10-27 (all tasks; PR in review)
+
+> **2026-12-05:** `.github/workflows/deploy.yml` is gone (#104): SSH to the VPS is tailnet-only. Prod deploys run on
+> the VPS with `scripts/deploy-prod.sh` (`make deploy-prod`, `make prod-release`). Mentions of `deploy.yml` below are history.
+
 **Risk:** review (the prod deploy path: `Makefile`, `scripts/`)
 **Depends on:** components-1-pins (E12)
 

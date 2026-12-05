@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/setup-vps.sh
-# NOTE: superseded for the deploy user by scripts/vps/ (locked-down, no docker group).
+# NOTE: superseded for the deploy user by scripts/vps/ (no SSH, no docker group: it only owns the /srv checkouts).
 # Run once on a fresh Hetzner/DigitalOcean Ubuntu 24.04 VPS as root.
 # Usage: curl -fsSL https://raw.githubusercontent.com/.../setup-vps.sh | bash
 
@@ -18,16 +18,8 @@ echo "==> Installing docker compose plugin..."
 apt-get install -y docker-compose-plugin
 
 echo "==> Creating deploy user..."
-useradd -m -s /bin/bash deploy || echo "User 'deploy' already exists"
-usermod -aG docker deploy
-
-echo "==> Setting up SSH for deploy user..."
-mkdir -p /home/deploy/.ssh
-# Paste your GitHub Actions public key here, or copy from root's authorized_keys
-cp /root/.ssh/authorized_keys /home/deploy/.ssh/authorized_keys
-chown -R deploy:deploy /home/deploy/.ssh
-chmod 700 /home/deploy/.ssh
-chmod 600 /home/deploy/.ssh/authorized_keys
+useradd -m -s /usr/sbin/nologin deploy || echo "User 'deploy' already exists"
+passwd -l deploy
 
 echo "==> Creating app directories..."
 mkdir -p /srv/engineerfamily-prod
@@ -48,8 +40,8 @@ echo "✅ VPS setup complete."
 echo ""
 echo "Next steps:"
 echo "  1. Copy your .env file to /srv/engineerfamily-prod/.env"
-echo "  2. Add the GitHub Actions SSH public key to /home/deploy/.ssh/authorized_keys"
-echo "  3. Push to main — the GitHub Action will do the first deploy"
+echo "  2. Install scripts/vps/ (see its README)"
+echo "  3. From the dev clone: make deploy-prod ref=<tag>"
 echo ""
 echo "Cloudflare Origin Rules (configure in Cloudflare dashboard):"
 echo "  Rule 1: http.host eq 'preprod.engineerfamily.net' or http.host eq 'streamlit-preprod.engineerfamily.net' or http.host eq 'umami-preprod.engineerfamily.net' → Set origin port to 8080"

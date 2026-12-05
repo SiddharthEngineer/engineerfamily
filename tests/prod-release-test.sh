@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/prod-release.sh and scripts/prod-changes.sh against temp repos: three origins (engineerfamily tags pin
 # different Strelitzia and Wordle tags), "prod" checkouts at older tags, and logging stubs for gh, agent-runner, curl
-# and docker on PATH. Never touches /srv, the real gh or the runner. One `ok` line per case; exits non-zero on the first failure.
+# and docker on PATH, and an engineerfamily-deploy stub ($DEPLOY). Never touches /srv, the real gh or the runner. One `ok` line per case; exits non-zero on the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 src=$PWD
@@ -51,12 +51,13 @@ for r in Strelitzia Wordle ef; do publish "$tmp/work-$r" "$tmp/$r.git"; done
 # Dev clones (the engineerfamily one runs the scripts under test) and "prod" checkouts at v1.0.0.
 git clone -q "$tmp/ef.git" "$tmp/dev-ef"
 mkdir -p "$tmp/dev-ef/scripts"
-cp scripts/prod-changes.sh scripts/prod-release.sh scripts/components.py "$tmp/dev-ef/scripts/"
+cp scripts/prod-changes.sh scripts/prod-release.sh scripts/deploy-prod.sh scripts/components.py "$tmp/dev-ef/scripts/"
 for child in Strelitzia Wordle; do
     git clone -q "$tmp/$child.git" "$tmp/dev-$child"
     git clone -q "$tmp/$child.git" "$tmp/$child-prod"
     git -C "$tmp/$child-prod" checkout -q --detach v1.0.0
 done
+git clone -q "$tmp/ef.git" "$tmp/ef-prod"
 export STRELITZIA_DEV_DIR=$tmp/dev-Strelitzia WORDLE_DEV_DIR=$tmp/dev-Wordle
 export STRELITZIA_PROD_DIR=$tmp/Strelitzia-prod WORDLE_PROD_DIR=$tmp/Wordle-prod
 
@@ -82,7 +83,7 @@ case "$1 $2" in
         git -C "$d/c" push -q origin main ":$branch"
         rm -rf "$d" ;;
     "pr view") git -C "$EF_ORIGIN" rev-parse main ;;
-    "api "*|"workflow run"|"run watch"|"label create") ;;
+    "api "*|"label create") ;;
     *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
 esac
 EOF
@@ -109,8 +110,15 @@ cat >"$tmp/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >>"$CALLS"
 EOF
+# engineerfamily-deploy: `deploy prod` checks $PROD_DIR out at origin/prod, as the real one does; FAKE_DEPLOY_FAIL fails it.
+cat >"$tmp/bin/ef-deploy" <<'EOF'
+#!/usr/bin/env bash
+echo "ef-deploy $*" >>"$CALLS"
+[ "$1" != deploy ] || [ -z "${FAKE_DEPLOY_FAIL:-}" ] || exit 1
+[ "$1" != deploy ] || { git -C "$PROD_DIR" fetch -q --prune --force origin && git -C "$PROD_DIR" checkout -q -B prod origin/prod; }
+EOF
 chmod +x "$tmp/bin/"*
-export PATH=$tmp/bin:$PATH GH=$tmp/bin/gh HEALTH_WAIT=0 PROD="docker compose -p engineerfamily-test"
+export PATH=$tmp/bin:$PATH GH=$tmp/bin/gh DEPLOY=$tmp/bin/ef-deploy PROD_DIR=$tmp/ef-prod HEALTH_WAIT=0 PROD="docker compose -p engineerfamily-test"
 export CALLS=$tmp/calls.log EF_ORIGIN=$tmp/ef.git FAKE_NEXT_TAG=v1.3.0
 
 release() {  # release <answer> <args...>: run prod-release.sh with a fresh call log; output in $out, exit code in $rc
@@ -127,6 +135,12 @@ $out
 --- calls ---
 $(cat "$CALLS")"
 }
+deployed() {  # deployed <tag>: one local deploy, and origin/prod and the prod checkout are at <tag>
+    local want
+    want=$(git -C "$EF_ORIGIN" rev-parse "$1^{commit}")
+    [ "$(calls 'ef-deploy deploy prod')$(calls 'ef-deploy status prod')" = 11 ] \
+        && [ "$(git -C "$EF_ORIGIN" rev-parse prod)" = "$want" ] && [ "$(git -C "$PROD_DIR" rev-parse HEAD)" = "$want" ]
+}
 has() { grep -qF -- "$1" <<<"$out"; }
 lacks() { ! grep -qF -- "$1" <<<"$out"; }
 
@@ -135,7 +149,7 @@ export FAKE_RELEASE=v1.0.0
 # (a) only Strelitzia's pin moved: one deploy, then promotes for engineerfamily and strelitzia only.
 release y v1.1.0
 expect a "exit 0" [ "$rc" = 0 ]
-expect a "one deploy" [ "$(calls 'gh workflow run deploy.yml --ref main -f environment=prod -f ref=v1.1.0')" = 1 ]
+expect a "one deploy" deployed v1.1.0
 expect a "promote engineerfamily" [ "$(calls 'versions promote engineerfamily v1.1.0')" = 1 ]
 expect a "promote strelitzia" [ "$(calls 'versions promote strelitzia v1.1.0')" = 1 ]
 expect a "no wordle promote" [ "$(calls 'versions promote wordle')" = 0 ]
@@ -147,7 +161,7 @@ echo "ok  (a) only strelitzia moved: deploy, promote engineerfamily + strelitzia
 # (b) v=v1.2.0 with a Strelitzia tag newer than its pin: ships the pins as tagged, no release-pins PR.
 release y v1.2.0
 expect b "exit 0" [ "$rc" = 0 ]
-expect b "deploy v1.2.0" [ "$(calls 'gh workflow run deploy.yml --ref main -f environment=prod -f ref=v1.2.0')" = 1 ]
+expect b "deploy v1.2.0" deployed v1.2.0
 expect b "promotes" [ "$(calls 'versions promote engineerfamily v1.2.0')$(calls 'versions promote strelitzia v1.1.0')$(calls 'versions promote wordle v1.0.1')" = 111 ]
 expect b "no PR" [ "$(calls 'gh pr ')" = 0 ]
 expect b "not in it" has "site after (#22)"
@@ -159,14 +173,14 @@ echo "ok  (b) v= ships the tag's pins: no release-pins PR"
 release n v1.2.0
 expect c "exit non-zero" [ "$rc" != 0 ]
 expect c "prompt" has "Ship v1.2.0 to prod? [y/N]"
-expect c "no deploy" [ "$(calls 'workflow run')" = 0 ]
+expect c "no deploy" [ "$(calls 'ef-deploy deploy')" = 0 ]
 expect c "no promote" [ "$(calls 'versions promote')" = 0 ]
 echo "ok  (c) answer n: nothing deployed or promoted"
 
 # (d) a health check fails: no promote, and the rollback hint names prod's old tag.
 FAKE_CURL_FAIL=wordle/api/health release y v1.2.0
 expect d "exit non-zero" [ "$rc" != 0 ]
-expect d "deployed" [ "$(calls 'workflow run')" = 1 ]
+expect d "deployed" [ "$(calls 'ef-deploy deploy')" = 1 ]
 expect d "6 tries" [ "$(calls 'wordle/api/health')" = 6 ]
 expect d "no promote" [ "$(calls 'versions promote')" = 0 ]
 expect d "rollback hint" has "make deploy-prod ref=v1.0.0"
@@ -177,7 +191,7 @@ FAKE_RELEASE=v1.1.0 release y v1.0.0
 expect e "exit non-zero" [ "$rc" != 0 ]
 expect e "refused" has "v1.0.0 is older than prod's v1.1.0"
 expect e "no prompt" lacks "Ship v1.0.0"
-expect e "no deploy" [ "$(calls 'workflow run')$(calls 'versions promote')" = 00 ]
+expect e "no deploy" [ "$(calls 'ef-deploy deploy')$(calls 'versions promote')" = 00 ]
 echo "ok  (e) older target refused before the prompt"
 
 # (f) sync exits 3 for wordle: stops with the M4 hint.
@@ -186,7 +200,7 @@ expect f "exit non-zero" [ "$rc" != 0 ]
 expect f "M4 hint" has "wordle is waiting for a promote"
 expect f "M4" has "ROADMAP M4"
 expect f "no prompt" lacks "Ship "
-expect f "no deploy" [ "$(calls 'workflow run')" = 0 ]
+expect f "no deploy" [ "$(calls 'ef-deploy deploy')" = 0 ]
 echo "ok  (f) sync exit 3 for wordle: stops with the M4 hint"
 
 # (g) --dry-run (make prod-release dry=1) with Strelitzia v1.2.0 newer than main's pin: sync --dry-run, the preview
@@ -200,7 +214,8 @@ expect g "target main" has "engineerfamily: v1.0.0 → main"
 expect g "lists the set" has "set strelitzia tag v1.2.0"
 expect g "lists the PR" has "pr create --repo SiddharthEngineer/engineerfamily --base main"
 expect g "lists the promote" has "agent-runner versions promote strelitzia v1.2.0"
-expect g "nothing made" [ "$(calls 'workflow run')$(calls 'versions promote')$(calls 'run watch')$(calls 'gh pr ')" = 0000 ]
+expect g "nothing made" [ "$(calls 'ef-deploy')$(calls 'versions promote')$(calls 'gh pr ')" = 000 ]
+expect g "lists the deploy" has "scripts/deploy-prod.sh <new tag>"
 expect g "no branch" [ -z "$(git -C "$tmp/ef.git" branch --list 'release/*')" ]
 expect g "no worktree" [ "$(git -C "$tmp/dev-ef" worktree list | wc -l)" = 1 ]
 echo "ok  (g) dry run: preview and commands, no branch, PR, deploy or promote"
@@ -219,7 +234,7 @@ expect i "exit non-zero" [ "$rc" != 0 ]
 expect i "names the PR" has "CI on release-pins PR #99 is not green"
 expect i "PR made" [ "$(calls 'gh pr create')" = 1 ]
 expect i "not merged" [ "$(calls 'gh pr merge')$(git -C "$tmp/ef.git" rev-parse main)" = "0$main_before" ]
-expect i "nothing deployed" [ "$(calls 'workflow run')$(calls 'versions promote')" = 00 ]
+expect i "nothing deployed" [ "$(calls 'ef-deploy deploy')$(calls 'versions promote')" = 00 ]
 expect i "worktree removed" [ "$(git -C "$tmp/dev-ef" worktree list | wc -l)" = 1 ]
 git -C "$tmp/ef.git" for-each-ref --format='%(refname:short)' 'refs/heads/release/' | xargs -r git -C "$tmp/ef.git" branch -qD
 echo "ok  (i) red CI: stops at the PR, nothing deployed or promoted"
@@ -231,7 +246,7 @@ expect j "prompt" has "Ship to prod (Release pins: strelitzia v1.2.0)? [y/N]"
 expect j "one PR" [ "$(calls 'gh pr create')$(calls 'gh pr merge 99 --repo SiddharthEngineer/engineerfamily --merge --delete-branch')" = 11 ]
 expect j "title and label" [ "$(calls 'gh pr create .*--label release-pins --title Release pins: strelitzia v1.2.0 ')" = 1 ]
 expect j "only the tag line" [ "$(git -C "$tmp/ef.git" diff main^1 main | grep -E '^[-+][^-+]')" = "$(printf -- '-tag = "v1.1.0"\n+tag = "v1.2.0"')" ]
-expect j "deploy v1.3.0" [ "$(calls 'gh workflow run deploy.yml --ref main -f environment=prod -f ref=v1.3.0')" = 1 ]
+expect j "deploy v1.3.0" deployed v1.3.0
 expect j "promotes" [ "$(calls 'versions promote engineerfamily v1.3.0')$(calls 'versions promote strelitzia v1.2.0')$(calls 'versions promote wordle v1.0.1')" = 111 ]
 expect j "summary" has "✓ v1.3.0 on prod: strelitzia v1.2.0, wordle v1.0.1"
 expect j "branch deleted" [ -z "$(git -C "$tmp/ef.git" for-each-ref 'refs/heads/release/')" ]
@@ -251,9 +266,33 @@ FAKE_RELEASE=v1.4.0 release y
 expect k "exit 0" [ "$rc" = 0 ]
 expect k "nothing" has "Nothing to ship: prod runs v1.4.0 and its pins."
 expect k "held" has "held: strelitzia (waiting on a fix)"
-expect k "no PR or deploy" [ "$(calls 'gh pr ')$(calls 'workflow run')" = 00 ]
+expect k "no PR or deploy" [ "$(calls 'gh pr ')$(calls 'ef-deploy deploy')" = 00 ]
 echo "ok  (k) hold respected; nothing newer: Nothing to ship"
 out=$(bash "$tmp/dev-ef/scripts/prod-changes.sh" v1.4.0 2>&1)
 expect k "v= shows the hold" has "held: waiting on a fix"
 expect k "v= no pin hint for a held child" lacks "newer tag, not in v1.4.0: v1.3.0"
 echo "ok  (k) prod-changes v=: a held child shows the hold, not the pin hint"
+
+# (l) the deploy fails: nothing promoted, and the rollback hint names prod's tag.
+FAKE_RELEASE=v1.0.0 FAKE_DEPLOY_FAIL=1 release y v1.4.0
+expect l "exit non-zero" [ "$rc" != 0 ]
+expect l "deploy tried" [ "$(calls 'ef-deploy deploy prod')" = 1 ]
+expect l "no health checks or promote" [ "$(calls 'curl')$(calls 'versions promote')" = 00 ]
+expect l "rollback hint" has "deploying v1.4.0 failed; nothing promoted. Roll back: make deploy-prod ref=v1.0.0"
+echo "ok  (l) deploy fails: nothing promoted, rollback hint"
+
+# (m) deploy-prod.sh alone (make deploy-prod): a tag rolls prod back; a sha or unknown name is refused before any push.
+: >"$CALLS"
+rc=0; out=$(bash "$tmp/dev-ef/scripts/deploy-prod.sh" v1.1.0 2>&1) || rc=$?
+expect m "exit 0" [ "$rc" = 0 ]
+expect m "deployed v1.1.0" deployed v1.1.0
+expect m "no promote" [ "$(calls 'versions promote')" = 0 ]
+for bad in "$(git -C "$EF_ORIGIN" rev-parse 'v1.0.0^{commit}')" nope; do
+    : >"$CALLS"
+    rc=0; out=$(bash "$tmp/dev-ef/scripts/deploy-prod.sh" "$bad" 2>&1) || rc=$?
+    expect m "refuses $bad" [ "$rc" != 0 ]
+    expect m "names it" has "is not a tag or branch on origin"
+    expect m "no deploy" [ "$(calls 'ef-deploy')" = 0 ]
+    expect m "prod unmoved" [ "$(git -C "$EF_ORIGIN" rev-parse prod)" = "$(git -C "$EF_ORIGIN" rev-parse 'v1.1.0^{commit}')" ]
+done
+echo "ok  (m) deploy-prod.sh: a tag deploys without promoting; a sha or unknown ref is refused"
