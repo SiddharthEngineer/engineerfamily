@@ -34,7 +34,7 @@ Routing for site pages is managed in Flask (`services/app/app.py`).
 
 ## Deploying
 
-Releases, preprod and prod deploys, the deploy workflow and the VPS layout are in [agents/DEPLOY.md](agents/DEPLOY.md).
+Releases, preprod and prod deploys (all run on the VPS) and the VPS layout are in [agents/DEPLOY.md](agents/DEPLOY.md).
 
 ## Local Development
 

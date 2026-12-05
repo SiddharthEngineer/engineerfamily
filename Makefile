@@ -322,19 +322,19 @@ prod-changes:
 		bash $(CURDIR)/scripts/prod-changes.sh $(if $(v),v$(patsubst v%,%,$(v)))
 
 # scripts/prod-release.sh: sync tags, preview, one y/N, the release-pins PR if a child has a newer tag (merged and tagged),
-# deploy.yml for the tag (its pins come along), health checks, then promote engineerfamily and each child whose pin
+# scripts/deploy-prod.sh for the tag (its pins come along), health checks, then promote engineerfamily and each child whose pin
 # moved. dry=1 previews and lists the commands; nothing is created or deployed.
 prod-release:
 	@$(MAKE) check-github-cli
-	@PROD='$(PROD)' GH='$(GH)' STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) \
+	@PROD='$(PROD)' PROD_DIR=$(PROD_DIR) GH='$(GH)' STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) \
 		XMAS_PROD_DIR=$(XMAS_PROD_DIR) \
 		bash $(CURDIR)/scripts/prod-release.sh $(if $(filter 1 yes true,$(dry)),--dry-run) $(if $(v),v$(patsubst v%,%,$(v)))
 
+# scripts/deploy-prod.sh, on the VPS (no GitHub workflow): moves origin/prod to the tag, runs
+# sudo /usr/local/sbin/engineerfamily-deploy deploy prod, checks the checkout and status.
 deploy-prod:
 	@test -n "$(ref)" || (echo "Usage: make deploy-prod ref=v1.2.3" && exit 1)
-	@$(MAKE) check-github-cli
-	@echo "→ Triggering deploy of $(ref) to production..."
-	"$(GH)" workflow run deploy.yml --ref main -f environment=prod -f ref=$(ref)
+	@PROD_DIR=$(PROD_DIR) bash $(CURDIR)/scripts/deploy-prod.sh '$(ref)'
 
 check-github-cli:
 	@if [ -z "$(GH)" ] || [ ! -x "$(GH)" ]; then \

@@ -1,5 +1,9 @@
 # Plan: components.toml pins Strelitzia and Wordle; every deploy builds the pinned tags
 **Status:** ✅ Built 2026-10-26 (PR open; prod needs M5)
+
+> **2026-12-05:** `.github/workflows/deploy.yml` is gone (#104): SSH to the VPS is tailnet-only. Prod deploys run on
+> the VPS with `scripts/deploy-prod.sh` (`make deploy-prod`, `make prod-release`). Mentions of `deploy.yml` below are history.
+
 **Risk:** review (the prod and preprod deploy path: `scripts/vps/engineerfamily-deploy`, `Makefile`, `scripts/`)
 **Depends on:** M4 (Strelitzia and Wordle have `v1.0.0` tags and releases)
 

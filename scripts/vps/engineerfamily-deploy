@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Root-owned deploy entrypoint for engineerfamily. The `deploy` SSH account can run
-# only this (via sudo), only as "deploy|status prod|preprod". It always deploys
-# exactly what is on GitHub; git runs as `deploy`, docker compose as root.
+# Root-owned deploy entrypoint for engineerfamily, run with sudo by scripts/deploy-prod.sh
+# (make deploy-prod, make prod-release) as "deploy|status prod|preprod". It always deploys
+# exactly what origin/<env> holds on GitHub; git runs as `deploy` (owner of the /srv
+# checkouts), docker compose as root.
 set -euo pipefail
 action="${1:-}"; env="${2:-}"
 REMOTE=https://github.com/SiddharthEngineer/engineerfamily.git

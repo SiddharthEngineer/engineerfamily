@@ -12,7 +12,7 @@
 # 3b. Pins moved: a release/pins-<UTC time> branch from origin/main with each move (components.py set), one
 #    "Release pins: …" PR (label release-pins), gh pr checks --watch, gh pr merge --merge, then versions sync
 #    engineerfamily tags the merge: that tag ships. Red CI or a failed merge stops here, naming the PR.
-# 4. deploy.yml for the tag, and gh run watch. 5. Health checks (6 tries, $HEALTH_WAIT s apart, default 10).
+# 4. scripts/deploy-prod.sh <tag>, on this VPS. 5. Health checks (6 tries, $HEALTH_WAIT s apart, default 10).
 # 6. Only then: versions promote engineerfamily <tag>, and versions promote <child> <pin> for each child whose pin moved.
 # A failure at 4 or 5 promotes nothing. --dry-run syncs with --dry-run, shows the preview and the commands; no prompt,
 # no branch.
@@ -109,8 +109,7 @@ if [ "$dry" = 1 ]; then
         tag="<new tag>"
         promotes=("engineerfamily $tag" ${promotes[@]+"${promotes[@]}"})
     fi
-    echo "  $gh workflow run deploy.yml --ref main -f environment=prod -f ref=$tag"
-    echo "  $gh run watch <run> --exit-status"
+    echo "  scripts/deploy-prod.sh $tag   (git push --force origin <$tag>:prod; sudo engineerfamily-deploy deploy prod; status prod)"
     echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health"
     for p in ${promotes[@]+"${promotes[@]}"}; do echo "  agent-runner versions promote $p"; done
     exit 0
@@ -157,19 +156,7 @@ if [ "$tag" = main ]; then
 fi
 
 # ─── 4. deploy ──────────────────────────────────────────
-# The run is the first deploy.yml run newer than the trigger titled "Deploy <tag> to prod".
-last=$("$gh" run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-echo "→ Triggering deploy of $tag to production..."
-"$gh" workflow run deploy.yml --ref main -f environment=prod -f ref="$tag"
-run=
-for _ in $(seq 30); do
-    run=$("$gh" run list --workflow deploy.yml --event workflow_dispatch --limit 5 --json databaseId,displayTitle \
-        --jq "[.[] | select(.databaseId > $last and .displayTitle == \"Deploy $tag to prod\")] | last | .databaseId // empty")
-    [ -n "$run" ] && break
-    sleep 2
-done
-[ -n "$run" ] || die "no deploy.yml run started; nothing promoted"
-"$gh" run watch "$run" --exit-status || die "deploy run $run failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
+bash scripts/deploy-prod.sh "$tag" || die "deploying $tag failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
 
 # ─── 5. health ──────────────────────────────────────────
 http_200() { [ "$(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$1")" = 200 ]; }
