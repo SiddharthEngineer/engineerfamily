@@ -46,3 +46,7 @@ health = [
 
 [release]
 tags = true
+
+# Plans pushed to origin/main with `**Queue:** yes` queue themselves (agent-runner intake.py), e.g. browser-QC fix plans.
+[intake]
+enabled = true
