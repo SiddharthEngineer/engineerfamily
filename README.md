@@ -10,7 +10,7 @@ Each family member has their own subdomain under `engineerfamily.net`.
 | `umami.engineerfamily.net` | Siddharth | Umami |
 | `engineerfamily.net/strelitzia/` | Siddharth | Static (nginx): Strelitzia homepage + privacy policy for its Google OAuth consent screen; `/strelitzia/dashboard/` = Strelitzia job dashboard (FastAPI + React, site sign-in via nginx `auth_request`). `strelitzia.` and `applypilot.engineerfamily.net` 301 here, `/app/…` to `/strelitzia/dashboard/…`. |
 | `engineerfamily.net/wordle/` | Siddharth | Wordle solver (FastAPI, `wordle` container built from `/srv/Wordle-prod`). Public, no sign-in; nginx rate-limits `/wordle/api/` per visitor (`CF-Connecting-IP`). |
-| `engineerfamily.net/wishlists/` | Siddharth | Xmas Wishlists (FastAPI + React, `wishlists` container built from `/srv/xmas-gifts-<env>`, repo xmas-gifts). Sign-in required; families gate what each member sees. Not routed yet (wishlists-2-route), and off on prod until go-live (compose profile `wishlists`). |
+| `engineerfamily.net/wishlists/` | Siddharth | Xmas Wishlists (FastAPI + React, `wishlists` container built from `/srv/xmas-gifts-<env>`, repo xmas-gifts). Sign-in required; families gate what each member sees. nginx `/wishlists/` under Site, passing the visitor's identity headers; off on prod until go-live (compose profile `wishlists`, `agents/DEPLOY.md`). |
 
 ---
 
@@ -93,7 +93,8 @@ site looks unchanged; on preprod it starts empty, so preprod is sign-in-only. Wh
 Site, so a deploy before the DB and `.env` step (`agents/DEPLOY.md`) can't lock anyone out.
 
 - **How**: the main vhost in `nginx.{prod,preprod}.conf` sets `auth_request /_auth_site` at server level, and each
-  restricted page's location replaces it with its own (`/_auth_strelitzia`, `/_auth_bracket`). Each `/_auth_<key>` is an
+  restricted page's location replaces it with its own (`/_auth_strelitzia`, `/_auth_bracket`); `/wishlists/` keeps
+  `/_auth_site` and passes its identity headers on. Each `/_auth_<key>` is an
   internal location proxying to `/auth/verify?page=<key>`. A 401 or 403 goes to `@denied401` / `@denied403`, which show
   `/auth/denied`. The dashboard also gets the visitor's `X-Auth-Request-Access`, `-Admin` and `-Cap-Usd`.
 - **Open without Site** (`auth_request off`): `/auth/` (sign-in and the no-access page), `/privacy` and

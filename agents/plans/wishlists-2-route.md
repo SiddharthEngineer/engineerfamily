@@ -1,5 +1,5 @@
 # Plan: Xmas Wishlists 2/2: nginx `/wishlists/`, the header tab, preprod review
-**Status:** ❌ Not started
+**Status:** ✅ 2026-12-02: built; preprod review and go-live are the user's
 **Risk:** review (nginx confs; identity headers)
 **Depends on:** [wishlists-1-service](wishlists-1-service.md)
 **Queue:** after engineerfamily/wishlists-1-service (queued by hand 2026-12-01)
@@ -34,7 +34,7 @@ user's review. Prod gets the same config, inert until the user's go-live.
 four (plus Host and X-Forwarded-*), and a nested `location /wishlists/assets/` with `auth_request off` and the four
 identity headers set to `""`. In each 127.0.0.1 health server: `location = /wishlists/api/health` with no identity.
 **Validate:** `scripts/validate.sh` → `nginx -t` PASS for every conf
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit). Prod has no 127.0.0.1 health server, so the health location is preprod-only.
 
 ### Task 2: Header tab and docs
 **Runs:** unattended
@@ -47,7 +47,8 @@ drop the `hold` in `components.toml` and move the pin to the reviewed tag, add a
 `/wishlists/api/health` to `scripts/prod-release.sh`, then `make prod-release`; until then don't run a prod release
 of engineerfamily (it would ship the tab with no app behind it).
 **Validate:** `node --check services/shared/site-header.js && scripts/validate.sh` → PASS lines
-**Status:** ❌
+**Status:** ✅ 2026-12-02 (this commit). Four links overflowed at 390 px signed out, so under 420 px the tab reads
+"Wishlists" and the nav scrolls sideways (active link kept in view).
 
 ## Validation
 - `scripts/validate.sh` passes.
