@@ -149,8 +149,7 @@ services:
 
   # ─── Xmas Wishlists (no route yet; engineerfamily.net/wishlists/ comes with its nginx location) ───
   # Built from /srv/xmas-gifts-prod, a detached commit of SiddharthEngineer/xmas-gifts; `make wishlists-deploy` moves it.
-  # Behind the `wishlists` profile until go-live (prod's .env adds it to COMPOSE_PROFILES): the pin's starting tag has
-  # no Dockerfile, and the app isn't reviewed for prod yet.
+  # Enable the `wishlists` profile in prod only after the owner approves go-live.
   wishlists:
     profiles: [wishlists]
     build:
