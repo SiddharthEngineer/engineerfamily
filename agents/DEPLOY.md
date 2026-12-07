@@ -130,7 +130,7 @@ prod deploy (`scripts/deploy-prod.sh`) builds them all. `make prod-release` (`sc
    prints `make deploy-prod ref=<prod's tag>`.
 5. Health checks, 6 tries 10 s apart: `https://engineerfamily.net/healthz` → 200; Strelitzia's
    `/strelitzia/dashboard/api/health` inside its container (the dashboard is behind the Site gate); `/strelitzia/privacy`
-   → 200; `/wordle/api/health` → `"ok": true`. A failure promotes nothing and prints `make deploy-prod ref=<prod's tag>`.
+   → 200; `/wordle/api/health` and `/wishlists/api/health` → `"ok": true`. A failure promotes nothing and prints `make deploy-prod ref=<prod's tag>`.
 6. Only then `agent-runner versions promote engineerfamily <tag>` (unless prod already ran it), and `versions promote
    <child> <pin>` for each child whose pin moved, so no Latest release names a version that isn't on prod. A failed
    promote prints the ones still to run. It ends with `✓ <tag> on prod: strelitzia <pin>, wordle <pin>`.
@@ -149,17 +149,16 @@ every deploy. Don't `git pull` there: it can only bring in what the last deploy 
 
 #### Wishlists go-live
 
-Prod already has the `/wishlists/` nginx config and the "Xmas Wishlists" header tab, but the `wishlists` service is off
-(compose profile `wishlists`) and its pin is on `hold` in `components.toml`. **Until go-live, don't run a prod release of
-engineerfamily**: it would ship the tab with no app behind it (nginx answers 502). After the user's preprod review:
+Prod already has the `/wishlists/` nginx config and the "Xmas Wishlists" header tab, but until go-live its `wishlists`
+service is off (compose profile `wishlists`). The release-pins PR for the go-live batch moved the `[wishlists]` pin to
+the browser-QC'd xmas-gifts tag, dropped its `hold`, and added `$site/wishlists/api/health` (`json_ok`; prod's Everyone
+has Site, so it passes the gate) to `scripts/prod-release.sh`'s health checks. So **any prod release from that tag on
+needs the service up**: do steps 1 and 2 first, or the health check fails after the deploy.
 
 1. In `/srv/engineerfamily-prod/.env`: `WISHLISTS_DB_PASSWORD=` a fresh `openssl rand -hex 24`, and `wishlists` added to
    `COMPOSE_PROFILES`.
 2. `make wishlists-db-init` (creates the `wishlists` role and DB with that password).
-3. In `components.toml`, drop the `hold` line under `[wishlists]` and move its pin to the reviewed xmas-gifts tag.
-4. In `scripts/prod-release.sh`, add a health check for `$site/wishlists/api/health` (`json_ok`, like Wordle's; prod's
-   Everyone has Site, so it passes the gate) and list it in the dry-run line.
-5. Merge that PR, then `make prod-release`, and check `curl -s https://engineerfamily.net/wishlists/api/health` from
+3. `make prod-release v=<tested site tag>`, and check `curl -s https://engineerfamily.net/wishlists/api/health` from
    outside.
 
 #### Site permissions setup (ROADMAP M2)

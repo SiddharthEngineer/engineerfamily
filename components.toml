@@ -3,7 +3,7 @@
 # Preprod floats on each child's newest tag instead; `preprod = "<tag|branch>"` freezes it (see agents/DEPLOY.md).
 [strelitzia]
 repo = "SiddharthEngineer/Strelitzia"
-tag = "v1.2.11"
+tag = "v1.3.0"
 service = "strelitzia"
 
 [wordle]
@@ -15,6 +15,5 @@ service = "wordle"
 # Xmas Wishlists. Its checkouts are /srv/xmas-gifts-<env> and its runner repo is xmas-gifts (not the component name).
 [wishlists]
 repo = "SiddharthEngineer/xmas-gifts"
-tag = "v0.2.11"
+tag = "v0.2.18"
 service = "wishlists"
-hold = "go-live after the user's preprod review (xmas-gifts ROADMAP X3)"
