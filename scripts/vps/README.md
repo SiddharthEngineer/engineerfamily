@@ -17,8 +17,43 @@ tailnet-only, so that path and its wrapper, sudoers entry and GitHub secrets wer
 ## Database backups
 
 `engineerfamily-db-backup.{service,timer}` run `scripts/backup-db.sh` from the prod checkout every night at 03:30 UTC as
-`dev` (a systemd user timer, so no root at run time). Dumps go to `~dev/backups/engineerfamily-db/`, 3 nights kept; the
-owner's PC pulls a weekly copy (agent-runner coordinator, `--backup-dir`). Restore: `agents/DEPLOY.md`, "Database backups".
+`dev` (a systemd user timer, so no root at run time). Dumps go to `~dev/backups/engineerfamily-db/`, 3 nights kept, and
+about once a week the run also uploads the set to Cloudflare R2, kept 8 weeks. Restore: `agents/DEPLOY.md`, "Database
+backups".
+
+### Cloudflare R2 (once, in the Cloudflare dashboard)
+
+The backups are a few hundred KB a week, well inside R2's free tier (10 GB-month of Standard storage).
+
+1. **R2 Object Storage → Create bucket:** name `engineerfamily-db-backups`, location Automatic, default storage class
+   **Standard** (the free tier doesn't cover Infrequent Access). Keep it private: no public access, no custom domain.
+2. **Bucket → Settings → Object lifecycle rules → Add rule:** prefix `engineerfamily-db/`, delete objects 56 days after
+   upload.
+3. **Bucket → Settings → Bucket lock rules → Add rule:** prefix `engineerfamily-db/`, retain for 56 days. The lock wins
+   over everything, so not even a stolen VPS token (or you, until you remove the rule) can delete a copy early.
+4. **R2 Object Storage → Manage API tokens → Create API token:** permission **Object Read & Write**, applied to the
+   `engineerfamily-db-backups` bucket only, no expiry. Copy the Access Key ID and Secret Access Key (shown once) and
+   your Account ID (in the S3 endpoint `https://<account id>.r2.cloudflarestorage.com`).
+
+On the VPS, as `dev`, put them in a file only `dev` can read (never in a repo or a `/srv` `.env`):
+
+```bash
+mkdir -p -m 700 ~/.config/engineerfamily
+install -m 600 /dev/null ~/.config/engineerfamily/r2.env
+nano ~/.config/engineerfamily/r2.env
+#   R2_ACCOUNT_ID=…
+#   R2_ACCESS_KEY_ID=…
+#   R2_SECRET_ACCESS_KEY=…
+#   R2_BUCKET=engineerfamily-db-backups
+cd ~/src/engineerfamily && git pull --ff-only   # on main, once the backups PR has merged
+make db-r2                                      # R2 ok: bucket engineerfamily-db-backups, 0 sets
+make db-backup                                  # … R2: uploaded <stamp> (… KiB) to engineerfamily-db-backups
+make db-restore-test db=wishlists set=r2        # restore ok: wishlists (9 tables), from R2's copy
+```
+
+Rotating the token: create a new one, edit `r2.env`, `make db-r2`, then delete the old token in the dashboard.
+
+### Timer
 
 Install once, after the first prod release that ships `scripts/backup-db.sh`:
 

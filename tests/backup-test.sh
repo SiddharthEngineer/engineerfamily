@@ -21,6 +21,7 @@ sql -d umami -c "CREATE ROLE wishlists LOGIN PASSWORD 'testonly'" -c "CREATE DAT
 sql -d wishlists -c "CREATE TABLE items (id int); ALTER TABLE items OWNER TO wishlists; INSERT INTO items VALUES (1),(2),(3)"
 
 export BACKUP_CONTAINER=$pg
+export R2_ENV_FILE=$tmp/no-r2.env  # never the VPS's real R2 credentials
 out="$tmp/backups"
 for stamp in 2026-12-01_0330Z 2026-12-02_0330Z 2026-12-03_0330Z 2026-12-04_0330Z; do
     BACKUP_STAMP=$stamp bash scripts/backup-db.sh --dir "$out" >"$tmp/log"
@@ -30,6 +31,8 @@ for f in wishlists.dump engineerfamily.dump strelitzia.dump umami.dump roles.sql
     [ -s "$set_dir/$f" ] || fail "missing $f"
 done
 echo "ok   dump set has every database, roles.sql and SHA256SUMS"
+grep -q 'R2: off-site copy not configured' "$tmp/log" || fail "no R2 note without r2.env"
+echo "ok   without r2.env the backup is local only"
 (cd "$set_dir" && sha256sum -c --quiet SHA256SUMS) || fail "checksums"
 echo "ok   checksums verify"
 grep -q testonly "$set_dir/roles.sql" && fail "roles.sql holds a password"
@@ -44,6 +47,39 @@ BACKUP_DBS="wishlists nosuchdb" BACKUP_STAMP=2026-12-05_0330Z bash scripts/backu
     fail "a failed dump succeeded"
 [ ! -e "$out/2026-12-05_0330Z" ] && [ -d "$out/2026-12-02_0330Z" ] || fail "a failed dump changed the sets"
 echo "ok   a failed dump leaves the old sets"
+
+# Off-site: the same backup with R2 configured, against the fake S3 server from tests/r2_test.py (127.0.0.1 only).
+python3 - "$tmp/port" <<'PY' &
+import http.server, sys
+sys.path.insert(0, "tests")
+import r2_test
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), r2_test.FakeS3)
+open(sys.argv[1] + ".tmp", "w").write(str(server.server_port))
+__import__("os").replace(sys.argv[1] + ".tmp", sys.argv[1])
+server.serve_forever()
+PY
+s3=$!
+trap 'kill "$s3" 2>/dev/null; docker rm -f "$pg" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+for _ in $(seq 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
+cat >"$tmp/r2.env" <<EOF
+R2_ENDPOINT=http://127.0.0.1:$(cat "$tmp/port")
+R2_BUCKET=ef-test
+R2_ACCESS_KEY_ID=test-key-id
+R2_SECRET_ACCESS_KEY=test-secret-never-printed
+EOF
+chmod 600 "$tmp/r2.env"
+export R2_ENV_FILE=$tmp/r2.env
+BACKUP_STAMP=2026-12-06_0330Z bash scripts/backup-db.sh --dir "$out" >"$tmp/log"
+grep -q '^R2: uploaded 2026-12-06_0330Z' "$tmp/log" || { cat "$tmp/log"; fail "R2 upload"; }
+grep -q test-secret "$tmp/log" && fail "secret printed"
+BACKUP_STAMP=2026-12-07_0330Z bash scripts/backup-db.sh --dir "$out" >"$tmp/log"
+grep -q '^R2: newest copy 2026-12-06_0330Z is under a week old' "$tmp/log" || { cat "$tmp/log"; fail "R2 weekly skip"; }
+echo "ok   R2: uploads a set, then skips until a week has passed"
+bash scripts/restore-db-test.sh wishlists r2 >"$tmp/restore"
+grep -q 'from /tmp/.*/2026-12-06_0330Z' "$tmp/restore" && grep -Eq '^public\.items +3 +3$' "$tmp/restore" ||
+    { cat "$tmp/restore"; fail "restore from R2"; }
+echo "ok   restore drill from R2's newest copy"
+export R2_ENV_FILE=$tmp/no-r2.env
 
 sql -d wishlists -c "INSERT INTO items VALUES (4)"
 bash scripts/restore-db-test.sh wishlists "$set_dir" >"$tmp/restore"

@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 # Restore drill: restore one database from a backup set into a throwaway container and compare row counts with prod.
 #
-#   scripts/restore-db-test.sh <db> [<set dir>]    (make db-restore-test db=<db> [set=<dir>])
+#   scripts/restore-db-test.sh <db> [<set dir> | r2 | r2:<stamp>]    (make db-restore-test db=<db> [set=…])
 #
-# <set dir> defaults to the newest set in ~/backups/engineerfamily-db. Checks SHA256SUMS, starts postgres:16-alpine
+# The set defaults to the newest in ~/backups/engineerfamily-db; `r2` downloads R2's newest off-site copy (`r2:<stamp>`
+# a given one) into a temp dir with scripts/r2.py, which checks it on the way. Checks SHA256SUMS, starts postgres:16-alpine
 # with no network and no volume, loads roles.sql, runs pg_restore -C --exit-on-error, then prints each table's row
 # count beside the live prod count (counts only, never rows; prod may have moved on since the dump). The container is
 # removed on exit. Never writes to prod. BACKUP_CONTAINER overrides the prod container lookup; RESTORE_COMPARE=0 skips it.
 set -euo pipefail
 
 db=${1:-}
-[[ $db =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "usage: scripts/restore-db-test.sh <db> [<set dir>]" >&2; exit 2; }
+[[ $db =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "usage: scripts/restore-db-test.sh <db> [<set dir> | r2 | r2:<stamp>]" >&2; exit 2; }
 set_dir=${2:-}
+work=""
+name="ef-restore-test-$$"
+cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; [ -z "$work" ] || rm -rf "$work"; }
+trap cleanup EXIT
+case $set_dir in
+    r2|r2:*)
+        which=${set_dir#r2}; which=${which#:}
+        work=$(mktemp -d)
+        set_dir=$(python3 "$(dirname "$0")/r2.py" get-set "${which:-latest}" "$work")
+        ;;
+esac
 if [ -z "$set_dir" ]; then
     root="$HOME/backups/engineerfamily-db"
     newest=$(find "$root" -mindepth 1 -maxdepth 1 -type d -name '????-??-??_????Z' -printf '%f\n' 2>/dev/null | sort | tail -n 1)
@@ -23,8 +35,6 @@ fi
 echo "restoring $db from $set_dir"
 
 superuser=${RESTORE_SUPERUSER:-umami}
-name="ef-restore-test-$$"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 docker run -d --rm --name "$name" --network none -e POSTGRES_USER="$superuser" \
     -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine >/dev/null
 # The image runs a temporary server during init; wait for the real one.

@@ -7,6 +7,8 @@
 # pg_dump custom-format file per database, roles.sql (pg_dumpall --globals-only --no-role-passwords) and SHA256SUMS.
 # A set is written under .partial-<stamp> and renamed only when every dump is complete and readable (pg_restore -l),
 # so a failed night leaves the older sets as they were. Read-only on the database: it never restarts a container.
+# Then scripts/r2.py offsite copies the set to Cloudflare R2 when R2's newest copy is a week old (skipped, with a note,
+# while ~/.config/engineerfamily/r2.env is missing); R2 deletes copies after 8 weeks on its own (lifecycle rule).
 # The container is found by its compose labels (project engineerfamily, service postgres-db); BACKUP_CONTAINER
 # overrides it, BACKUP_DBS overrides the database list and BACKUP_STAMP the set name (tests).
 set -euo pipefail
@@ -17,7 +19,7 @@ while [ $# -gt 0 ]; do
     case $1 in
         --dir) dir=$2; shift 2 ;;
         --keep) keep=$2; shift 2 ;;
-        -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "usage: scripts/backup-db.sh [--dir <dir>] [--keep <n>]" >&2; exit 2 ;;
     esac
 done
@@ -60,3 +62,4 @@ for name in "${old[@]}"; do rm -rf "${dir:?}/$name"; done
 echo "backup set $dir/$stamp"
 (cd "$dir/$stamp" && du -h -- *.dump roles.sql)
 [ ${#old[@]} = 0 ] || echo "pruned: ${old[*]}"
+python3 "$(dirname "$0")/r2.py" offsite "$dir/$stamp"

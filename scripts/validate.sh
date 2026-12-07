@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One validation gate for humans, agents and CI. Run from anywhere; it works on the checkout it lives in.
 #
-#   scripts/validate.sh [--offline]   # bash -n on the shell scripts, components.toml, the preprod, prod-release and backup tests, compose config for each env,
+#   scripts/validate.sh [--offline]   # bash -n on the shell scripts, components.toml, the preprod, prod-release, backup and R2 tests, compose config for each env,
 #                                     # nginx -t for each conf; --offline skips checking the pinned tags exist on GitHub
 #
 # Prints one PASS/FAIL line per step and exits non-zero on the first failure. Uses .env.template, not the
@@ -48,6 +48,7 @@ step "components test" bash tests/components-test.sh
 step "preprod test" bash tests/preprod-test.sh
 step "prod-release test" bash tests/prod-release-test.sh
 step "backup test" bash tests/backup-test.sh
+step "r2 test" python3 tests/r2_test.py
 
 for env in local preprod prod; do
     step "compose $env" docker compose --env-file .env.template -f docker-compose.base.yml -f "docker-compose.$env.yml" config -q
