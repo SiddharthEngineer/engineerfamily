@@ -44,6 +44,10 @@ health = [
     { url = "http://127.0.0.1:8080/wordle/api/health", json_ok = true },
 ]
 
+[qc]
+seed = "make -C /srv/engineerfamily-preprod preprod-wishlists-seed member={member}"
+ttl_minutes = 120
+
 [release]
 tags = true
 
