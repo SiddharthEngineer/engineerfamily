@@ -1,0 +1,67 @@
+# Plan: Nightly prod database backups
+**Status:** 🔄 In progress
+**Risk:** review (new VPS timer that reads prod Postgres; restore runbook)
+
+## Goal
+Every night the VPS dumps the prod Postgres databases (`wishlists`, `engineerfamily`, `strelitzia`, `umami`) into
+`~dev/backups/engineerfamily-db/<stamp>/` and keeps the 3 newest nights. The owner's Windows PC pulls a copy about once a
+week to `D:\engineerfamily-backups` and keeps 8 weeks (agent-runner coordinator, separate plan in agent-runner). A
+throwaway-container restore drill proves a dump restores, and `agents/DEPLOY.md` says how to restore for real.
+
+## Context
+- `scripts/init-wishlists-db.sh:33-35`: how scripts reach the prod `postgres-db` (superuser `umami`, local socket, no password).
+- `Makefile:161-162`: `site-db-init` runs the clone's script against `/srv`; mirror it for `db-backup`.
+- `scripts/validate.sh:46-49`: hermetic bash tests run as steps; add `tests/backup-test.sh`.
+- Gotchas: the container is found by its compose labels (project `engineerfamily`, service `postgres-db`), never with
+  `docker compose -p engineerfamily`, so nothing here can recreate prod. `dev` has no lingering yet: a user timer needs
+  `loginctl enable-linger dev` (root). `strelitzia_test` and the `postgres` maintenance DB are not backed up.
+
+## Tasks
+### Task 1: Dump and restore-test scripts, make targets, test
+**Runs:** unattended
+**Files:** scripts/backup-db.sh (new), scripts/restore-db-test.sh (new), tests/backup-test.sh (new), scripts/validate.sh (modify), Makefile (modify)
+**What:** `backup-db.sh [--dir D] [--keep N]` (default `~/backups/engineerfamily-db`, 3): flock, umask 077, `pg_dump -Fc`
+per DB plus `pg_dumpall --globals-only --no-role-passwords` (`roles.sql`) into `.partial-<stamp>`, `pg_restore -l` each
+dump, `SHA256SUMS`, rename to `<stamp>` (`YYYY-MM-DD_HHMMZ`, UTC), prune to N. `restore-db-test.sh <db> [<set dir>]`:
+`postgres:16-alpine` with `--network none` and no volume, `roles.sql`, `pg_restore -C --exit-on-error`, prints restored
+table row counts beside prod's (counts only), removes the container. `BACKUP_CONTAINER` overrides the container lookup.
+**Validate:** `bash tests/backup-test.sh` → `ok` lines (dump, checksums, prune to 3, restore counts match).
+**Status:** ❌
+
+### Task 2: systemd user timer
+**Runs:** unattended (install is interactive, the owner's)
+**Files:** scripts/vps/engineerfamily-db-backup.service (new), scripts/vps/engineerfamily-db-backup.timer (new), scripts/vps/README.md (modify)
+**What:** oneshot service running `/srv/engineerfamily-prod/scripts/backup-db.sh`; timer `*-*-* 03:30:00 UTC`,
+`Persistent=true`, `RandomizedDelaySec=10m`. README: install steps (linger, copy units, enable, check).
+**Validate:** `systemd-analyze verify` on the VPS → no errors.
+**Status:** ❌
+
+### Task 3: Restore runbook
+**Runs:** unattended
+**Files:** agents/DEPLOY.md (modify), agents/ROADMAP.md (modify)
+**What:** "Database backups" section: what runs where, retention, `make db-backup`, `make db-restore-test db=<db>`, and a
+real restore (stop the one service, drop and recreate its DB from the dump, start it), owner-only.
+**Validate:** `scripts/validate.sh` passes.
+**Status:** ❌
+
+### Task 4: Drill on the VPS
+**Runs:** interactive (reads prod Postgres)
+**Files:** none
+**What:** from `~/src/engineerfamily` on this branch: `make db-backup`, then `make db-restore-test db=wishlists`.
+**Validate:** four `.dump` files + `roles.sql` + `SHA256SUMS` in the new set; restored wishlists counts match prod's.
+**Status:** ❌
+
+## Validation
+- `scripts/validate.sh` passes (includes `backup-test`).
+- On the VPS: `make db-backup` prints the set and sizes; `make db-restore-test db=wishlists` prints `restore ok`.
+
+## Human test steps (preprod)
+None on preprod. On the VPS after merge and the next prod release: install the timer (scripts/vps/README.md), then
+`systemctl --user list-timers engineerfamily-db-backup.timer` shows the next 03:30 UTC run.
+
+## Decisions
+1. Dumps stay on the VPS as `dev` in `~/backups` (not `/srv`), 3 nights; the off-box copy is the PC's D: drive, weekly, 8 weeks.
+2. Custom-format dumps (`-Fc`) per database, so one database restores without touching the others.
+3. Roles are dumped without passwords; a rebuild re-sets them from `.env` with the `init-*-db.sh` scripts.
+4. The restore drill uses a throwaway container, so testing a backup never writes to prod.
+5. A systemd user timer with `Persistent=true`, so a night missed during a reboot runs at boot.

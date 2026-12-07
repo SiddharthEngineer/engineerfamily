@@ -1,0 +1,11 @@
+# Nightly dump of the prod Postgres databases (scripts/backup-db.sh). A systemd *user* unit for `dev`:
+# install steps in scripts/vps/README.md ("Database backups"). Logs: journalctl --user -u engineerfamily-db-backup
+[Unit]
+Description=engineerfamily prod Postgres backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/engineerfamily-prod/scripts/backup-db.sh
+Nice=10
+IOSchedulingClass=idle

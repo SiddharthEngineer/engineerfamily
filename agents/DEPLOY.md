@@ -193,6 +193,42 @@ runs CI only (#104).
    --build --remove-orphans`, then recreate nginx (its conf is a single-file bind mount).
 4. Checks `/srv/engineerfamily-prod` is at that commit, then `engineerfamily-deploy status prod`. Any failure exits non-zero.
 
+#### Database backups
+
+Prod's `postgres-db` holds `wishlists`, `engineerfamily` (site permissions), `strelitzia` and `umami`. Each night at
+03:30 UTC the `engineerfamily-db-backup` user timer (`scripts/vps/README.md`) runs `scripts/backup-db.sh` as `dev`: one
+`pg_dump -Fc` per database, `roles.sql` (roles without passwords) and `SHA256SUMS` in
+`~/backups/engineerfamily-db/<YYYY-MM-DD_HHMMZ>/`, newest 3 kept. The owner's PC pulls a set about once a week into
+`D:\engineerfamily-backups` and keeps 8 weeks (agent-runner coordinator, `--backup-dir`); a set there has the same layout.
+
+- **Run one now:** `make db-backup` (from `~/src/engineerfamily`; read-only on prod).
+- **Check a set restores:** `make db-restore-test db=wishlists [set=<dir>]` restores into a throwaway `postgres:16-alpine`
+  (no network, no volume) and prints each table's row count beside prod's. Run it after any change to the backup
+  scripts, and now and then as a drill. It never writes to prod.
+- **Last night's run:** `journalctl --user -u engineerfamily-db-backup -n 20`; `ls ~/backups/engineerfamily-db`.
+
+**Restoring prod (owner only).** One database at a time; the others keep running. Services: `wishlists` → `wishlists`
+(profile `wishlists`), `engineerfamily` → `app`, `strelitzia` → `strelitzia`, `umami` → `umami` (profile `umami`).
+
+1. Pick the set. On the VPS it is under `~/backups/engineerfamily-db/`; a set from the PC goes back with
+   `scp -r D:\engineerfamily-backups\<stamp> vps:backups/restore-<stamp>`. Run `make db-restore-test db=<db> set=<dir>` on it.
+2. Stop that service: `docker compose -p engineerfamily --project-directory /srv/engineerfamily-prod -f
+   /srv/engineerfamily-prod/docker-compose.base.yml -f /srv/engineerfamily-prod/docker-compose.prod.yml
+   --profile wishlists stop wishlists` (the `$(PROD)` command in the Makefile).
+3. Keep the damaged database instead of dropping it, then restore a fresh one with its original owner:
+   ```bash
+   c=$(docker ps -q --filter label=com.docker.compose.project=engineerfamily --filter label=com.docker.compose.service=postgres-db)
+   docker exec "$c" psql -U umami -d postgres -c 'ALTER DATABASE wishlists RENAME TO wishlists_damaged_20261208'
+   docker exec -i "$c" pg_restore -U umami -d postgres -C --exit-on-error < <set dir>/wishlists.dump
+   ```
+4. Start the service again (`… up -d wishlists`, same compose flags) and check it from outside, e.g.
+   `curl -s https://engineerfamily.net/wishlists/api/health`.
+5. When it is right, drop the renamed copy (`DROP DATABASE wishlists_damaged_…`).
+
+Lost the whole volume? Recreate `postgres-db` with `make up` (the `umami` superuser comes from `.env`), load
+`roles.sql` (`docker exec -i "$c" psql -U umami -d postgres < roles.sql`; the error for `umami` is expected), restore each dump as
+in step 3, then reset each app role's password from `.env` (`ALTER ROLE wishlists PASSWORD '…'`; `roles.sql` has none).
+
 ---
 
 ### VPS Layout
