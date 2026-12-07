@@ -110,7 +110,7 @@ if [ "$dry" = 1 ]; then
         promotes=("engineerfamily $tag" ${promotes[@]+"${promotes[@]}"})
     fi
     echo "  scripts/deploy-prod.sh $tag   (git push --force origin <$tag>:prod; sudo engineerfamily-deploy deploy prod; status prod)"
-    echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health"
+    echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health, $site/wishlists/api/health"
     for p in ${promotes[@]+"${promotes[@]}"}; do echo "  agent-runner versions promote $p"; done
     exit 0
 fi
@@ -182,8 +182,8 @@ check "$site/healthz" http_200 "$site/healthz" \
     && check "strelitzia api/health" strelitzia_api \
     && check "$site/strelitzia/privacy" http_200 "$site/strelitzia/privacy" \
     && check "$site/wordle/api/health" json_ok "$site/wordle/api/health" \
+    && check "$site/wishlists/api/health" json_ok "$site/wishlists/api/health" \
     || die "a health check failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
-# No wishlists check yet: its service is behind a compose profile until go-live, which adds $site/wishlists/api/health.
 
 # ─── 6. promote what moved ──────────────────────────────
 for i in "${!promotes[@]}"; do
