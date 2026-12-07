@@ -7,8 +7,8 @@
 # pg_dump custom-format file per database, roles.sql (pg_dumpall --globals-only --no-role-passwords) and SHA256SUMS.
 # A set is written under .partial-<stamp> and renamed only when every dump is complete and readable (pg_restore -l),
 # so a failed night leaves the older sets as they were. Read-only on the database: it never restarts a container.
-# Then scripts/r2.py offsite copies the set to Cloudflare R2 when R2's newest copy is a week old (skipped, with a note,
-# while ~/.config/engineerfamily/r2.env is missing); R2 deletes copies after 8 weeks on its own (lifecycle rule).
+# Then scripts/r2.py offsite uploads the set to Cloudflare R2 and rotates R2's copies (newest per day for 7 days, per
+# week for 5 weeks, per month for 3 months); skipped, with a note, while ~/.config/engineerfamily/r2.env is missing.
 # The container is found by its compose labels (project engineerfamily, service postgres-db); BACKUP_CONTAINER
 # overrides it, BACKUP_DBS overrides the database list and BACKUP_STAMP the set name (tests).
 set -euo pipefail

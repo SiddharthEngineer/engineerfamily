@@ -73,10 +73,11 @@ BACKUP_STAMP=2026-12-06_0330Z bash scripts/backup-db.sh --dir "$out" >"$tmp/log"
 grep -q '^R2: uploaded 2026-12-06_0330Z' "$tmp/log" || { cat "$tmp/log"; fail "R2 upload"; }
 grep -q test-secret "$tmp/log" && fail "secret printed"
 BACKUP_STAMP=2026-12-07_0330Z bash scripts/backup-db.sh --dir "$out" >"$tmp/log"
-grep -q '^R2: newest copy 2026-12-06_0330Z is under a week old' "$tmp/log" || { cat "$tmp/log"; fail "R2 weekly skip"; }
-echo "ok   R2: uploads a set, then skips until a week has passed"
+grep -q '^R2: uploaded 2026-12-07_0330Z' "$tmp/log" && grep -q '^R2: 2 sets kept, 2026-12-06_0330Z to 2026-12-07_0330Z' "$tmp/log" ||
+    { cat "$tmp/log"; fail "R2 nightly upload"; }
+echo "ok   R2: every night's set goes up and R2 reports what it keeps"
 bash scripts/restore-db-test.sh wishlists r2 >"$tmp/restore"
-grep -q 'from /tmp/.*/2026-12-06_0330Z' "$tmp/restore" && grep -Eq '^public\.items +3 +3$' "$tmp/restore" ||
+grep -q 'from /tmp/.*/2026-12-07_0330Z' "$tmp/restore" && grep -Eq '^public\.items +3 +3$' "$tmp/restore" ||
     { cat "$tmp/restore"; fail "restore from R2"; }
 echo "ok   restore drill from R2's newest copy"
 export R2_ENV_FILE=$tmp/no-r2.env

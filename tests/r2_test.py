@@ -1,7 +1,7 @@
 """scripts/r2.py: AWS's published SigV4 vectors, then a round trip against an in-process fake S3 server that checks
 every request's signature, Content-MD5 and payload hash. No network beyond 127.0.0.1. Run: python3 tests/r2_test.py"""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import base64
 import contextlib
 import hashlib
@@ -40,9 +40,33 @@ class Vectors(unittest.TestCase):
                          "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7")
 
 
+START = datetime(2026, 9, 26, tzinfo=timezone.utc)
+
+
+class Retention(unittest.TestCase):
+    def test_daily_weekly_monthly(self):
+        names = [f"{(START + timedelta(days=i)):%Y-%m-%d}_0330Z" for i in range(75)]  # to Wed 2026-12-09
+        keep = r2.retention(names)
+        days = [f"2026-12-0{d}_0330Z" for d in range(3, 10)]
+        self.assertEqual(sorted(keep), ["2026-10-31_0330Z", "2026-11-15_0330Z", "2026-11-22_0330Z",
+                                        "2026-11-29_0330Z", "2026-11-30_0330Z"] + days)
+        self.assertEqual(keep["2026-12-09_0330Z"], ["daily", "weekly", "monthly"])
+        self.assertEqual(keep["2026-12-06_0330Z"], ["daily", "weekly"])
+        self.assertEqual(keep["2026-10-31_0330Z"], ["monthly"])
+
+    def test_two_runs_a_day_keep_the_newest(self):
+        keep = r2.retention(["2026-12-08_0330Z", "2026-12-08_1500Z", "2026-12-09_0330Z"])
+        self.assertEqual(sorted(keep), ["2026-12-08_1500Z", "2026-12-09_0330Z"])
+
+    def test_a_long_gap_keeps_the_last_sets(self):
+        names = ["2026-01-05_0330Z", "2026-01-06_0330Z", "2026-03-01_0330Z"]
+        self.assertEqual(sorted(r2.retention(names)), names)
+
+
 class FakeS3(http.server.BaseHTTPRequestHandler):
     objects: dict = {}
     corrupt: set = set()
+    locked: set = set()
 
     def log_message(self, *args):
         pass
@@ -80,6 +104,15 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
             self.objects[key] = body
             self._send(200)
 
+    def do_DELETE(self):
+        err, key, _ = self._route()
+        if err:
+            return
+        if key in self.locked:
+            return self._send(403, b"<Error><Code>AccessDenied</Code></Error>")
+        self.objects.pop(key, None)
+        self._send(204)
+
     def do_GET(self):
         err, key, query = self._route()
         if err:
@@ -112,7 +145,7 @@ def make_set(root: Path, name: str) -> Path:
 
 class RoundTrip(unittest.TestCase):
     def setUp(self):
-        FakeS3.objects, FakeS3.corrupt = {}, set()
+        FakeS3.objects, FakeS3.corrupt, FakeS3.locked = {}, set(), set()
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.env = {"R2_ENDPOINT": f"http://127.0.0.1:{self.server.server_port}", "R2_BUCKET": "ef-backups",
@@ -122,6 +155,7 @@ class RoundTrip(unittest.TestCase):
 
     def tearDown(self):
         self.server.shutdown()
+        self.server.server_close()
 
     def test_put_list_get(self):
         local = make_set(self.tmp / "local", "2026-12-07_0330Z")
@@ -133,12 +167,31 @@ class RoundTrip(unittest.TestCase):
         for f in ("wishlists.dump", "umami.dump", "roles.sql", "SHA256SUMS"):
             self.assertEqual((got / f).read_bytes(), (local / f).read_bytes())
 
-    def test_offsite_is_weekly(self):
+    def test_nightly_offsite_rotates(self):
         root = self.tmp / "local"
-        self.assertIn("uploaded", r2.offsite(self.bucket, make_set(root, "2026-12-07_0330Z")))
-        self.assertIn("under a week old", r2.offsite(self.bucket, make_set(root, "2026-12-13_0330Z")))
-        self.assertIn("uploaded", r2.offsite(self.bucket, make_set(root, "2026-12-14_0325Z")))  # timer jitter
-        self.assertEqual(r2.remote_sets(self.bucket), ["2026-12-07_0330Z", "2026-12-14_0325Z"])
+        names = [f"{(START + timedelta(days=i)):%Y-%m-%d}_0330Z" for i in range(75)]
+        for name in names:
+            out = r2.offsite(self.bucket, make_set(root, name))
+            self.assertIn(f"uploaded {name}", out)
+        self.assertEqual(r2.remote_sets(self.bucket), sorted(r2.retention(names)))
+        self.assertIn("already in", r2.offsite(self.bucket, root / names[-1]))
+
+    def test_prune_removes_stale_incomplete_sets_and_survives_a_lock(self):
+        root = self.tmp / "local"
+        for name in ("2026-12-01_0330Z", "2026-12-02_0330Z"):
+            r2.put_set(self.bucket, make_set(root, name))
+        FakeS3.objects["engineerfamily-db/2026-11-01_0330Z/wishlists.dump"] = b"failed upload"
+        FakeS3.objects["engineerfamily-db/2026-12-02_0400Z/wishlists.dump"] = b"in progress"
+        now = datetime(2026, 12, 2, 4, 30, tzinfo=timezone.utc)
+        self.assertEqual(r2.prune(self.bucket, now, dry_run=True), ["would delete 2026-11-01_0330Z"])
+        self.assertEqual(r2.prune(self.bucket, now), ["deleted 2026-11-01_0330Z"])
+        self.assertIn("engineerfamily-db/2026-12-02_0400Z/wishlists.dump", FakeS3.objects)
+        with unittest.mock.patch.object(r2, "KEEP_DAILY", 1), unittest.mock.patch.object(r2, "KEEP_WEEKLY", 0),                 unittest.mock.patch.object(r2, "KEEP_MONTHLY", 0):
+            FakeS3.locked.add("engineerfamily-db/2026-12-01_0330Z/SHA256SUMS")
+            out = r2.prune(self.bucket, now)
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith("warning: kept 2026-12-01_0330Z: DELETE"))
+        self.assertEqual(r2.remote_sets(self.bucket), ["2026-12-01_0330Z", "2026-12-02_0330Z"])
 
     def test_wrong_secret_fails_without_printing_it(self):
         bad = r2.Bucket({**self.env, "R2_SECRET_ACCESS_KEY": "wrong-secret"})

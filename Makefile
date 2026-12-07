@@ -79,7 +79,7 @@ help:
 	@echo "    wishlists-logs   Tail the Xmas Wishlists logs"
 	@echo "    db-backup        Dump the prod databases to ~/backups/engineerfamily-db, keep 3 sets (to=<dir> keep=<n>)"
 	@echo "    db-restore-test  db=<name> [set=<dir>|r2|r2:<stamp>]: restore a dump into a throwaway container, compare row counts"
-	@echo "    db-r2            cmd=check|list: the off-site copies in Cloudflare R2"
+	@echo "    db-r2            cmd=check|list|prune|\"prune --dry-run\": the off-site copies in Cloudflare R2"
 	@echo "    (applypilot-* names still work as deprecated aliases)"
 	@echo ""
 	@echo "  Preprod (acts on $(PREPROD_DIR), from any directory):"

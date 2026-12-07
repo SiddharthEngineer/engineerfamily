@@ -18,19 +18,21 @@ tailnet-only, so that path and its wrapper, sudoers entry and GitHub secrets wer
 
 `engineerfamily-db-backup.{service,timer}` run `scripts/backup-db.sh` from the prod checkout every night at 03:30 UTC as
 `dev` (a systemd user timer, so no root at run time). Dumps go to `~dev/backups/engineerfamily-db/`, 3 nights kept, and
-about once a week the run also uploads the set to Cloudflare R2, kept 8 weeks. Restore: `agents/DEPLOY.md`, "Database
-backups".
+every night the run also uploads the set to Cloudflare R2 and rotates R2's copies (the newest set of each of the last 7 days, 5 weeks (ISO) and 3 months (this month and the two before), about 13 sets).
+Restore: `agents/DEPLOY.md`, "Database backups".
 
 ### Cloudflare R2 (once, in the Cloudflare dashboard)
 
-The backups are a few hundred KB a week, well inside R2's free tier (10 GB-month of Standard storage).
+About 13 sets of a few hundred KB each: a few MB, well inside R2's free tier (10 GB-month of Standard storage).
 
 1. **R2 Object Storage → Create bucket:** name `engineerfamily-db-backups`, location Automatic, default storage class
    **Standard** (the free tier doesn't cover Infrequent Access). Keep it private: no public access, no custom domain.
-2. **Bucket → Settings → Object lifecycle rules → Add rule:** prefix `engineerfamily-db/`, delete objects 56 days after
-   upload.
-3. **Bucket → Settings → Bucket lock rules → Add rule:** prefix `engineerfamily-db/`, retain for 56 days. The lock wins
-   over everything, so not even a stolen VPS token (or you, until you remove the rule) can delete a copy early.
+2. **No object lifecycle rule:** `scripts/r2.py` does the rotation, and a lifecycle rule would delete the weekly and
+   monthly copies early.
+3. **Bucket → Settings → Bucket lock rules → Add rule:** prefix `engineerfamily-db/`, retain for **6 days**. Nobody, not
+   even a stolen VPS token, can delete a set younger than that, so the last week survives. Keep it under 7 days: the
+   rotation deletes daily sets once they are a week old, and a longer lock would make it skip them (it warns and keeps
+   them).
 4. **R2 Object Storage → Manage API tokens → Create API token:** permission **Object Read & Write**, applied to the
    `engineerfamily-db-backups` bucket only, no expiry. Copy the Access Key ID and Secret Access Key (shown once) and
    your Account ID (in the S3 endpoint `https://<account id>.r2.cloudflarestorage.com`).

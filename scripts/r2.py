@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Off-site copies of the nightly DB backup sets in a Cloudflare R2 bucket (S3 API, standard library only).
+"""The nightly DB backup sets in a Cloudflare R2 bucket, with their rotation (S3 API, standard library only).
 
-  r2.py offsite <set dir>        upload the set unless R2's newest copy is under a week old (backup-db.sh runs this)
-  r2.py put-set <set dir>        upload the set now
-  r2.py list                     the complete sets in R2, oldest first
+  r2.py offsite <set dir>        upload the set, then rotate (backup-db.sh runs this every night)
+  r2.py put-set <set dir>        upload the set only
+  r2.py prune [--dry-run]        rotate: delete the sets the retention below no longer keeps
+  r2.py list                     the complete sets in R2, oldest first, with the rule that keeps each
   r2.py get-set <stamp|latest> <dir>   download a set into <dir>/<stamp> and check its SHA256SUMS
   r2.py check                    test the credentials (lists the bucket)
 
 Objects are engineerfamily-db/<YYYY-MM-DD_HHMMZ>/<file>. SHA256SUMS goes up last, so a set without it is incomplete
-and ignored. Deletion is R2's job (lifecycle rule; a bucket lock stops early deletes), so this script never deletes.
+and ignored (and deleted once a day old). Retention, like restic's --keep-*: the newest set of each of the last
+KEEP_DAILY days, KEEP_WEEKLY ISO weeks and KEEP_MONTHLY months that have a set (about 7 days, 5 weeks and 3 months:
+13 sets or so). A gap in backups never deletes the last sets: the counts are of periods with a set, not of the calendar.
+A short R2 bucket lock (6 days) may protect the newest sets from a stolen token; a set it still holds is skipped.
 Credentials come from R2_ENV_FILE (default ~/.config/engineerfamily/r2.env, mode 0600): R2_ACCOUNT_ID,
 R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET; R2_ENDPOINT overrides the endpoint (tests). Never prints them.
 """
@@ -31,7 +35,8 @@ import xml.etree.ElementTree as ET
 
 PREFIX = "engineerfamily-db/"
 SET_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}Z$")
-WEEK = timedelta(days=6, hours=12)  # under 7 days, so the timer's random delay never slips a copy by a day
+KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY = 7, 5, 3
+INCOMPLETE_AFTER = timedelta(days=1)  # a set without SHA256SUMS this old is a failed upload
 REGION = "auto"
 NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -111,6 +116,9 @@ class Bucket:
     def get(self, key: str) -> bytes:
         return self._request("GET", key)
 
+    def delete(self, key: str) -> None:
+        self._request("DELETE", key)
+
     def keys(self, prefix: str) -> list[str]:
         found, token = [], None
         while True:
@@ -154,14 +162,65 @@ def read_sums(text: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def remote_sets(bucket: Bucket) -> list[str]:
-    """Complete sets (SHA256SUMS present), oldest first."""
-    names = set()
+def scan(bucket: Bucket) -> dict[str, list[str]]:
+    """Every set in R2: name -> its object keys."""
+    sets: dict[str, list[str]] = {}
     for key in bucket.keys(PREFIX):
         rest = key[len(PREFIX):].split("/")
-        if len(rest) == 2 and rest[1] == "SHA256SUMS" and SET_RE.match(rest[0]):
-            names.add(rest[0])
-    return sorted(names)
+        if len(rest) == 2 and SET_RE.match(rest[0]):
+            sets.setdefault(rest[0], []).append(key)
+    return sets
+
+
+def complete(sets: dict[str, list[str]]) -> list[str]:
+    return sorted(n for n, keys in sets.items() if f"{PREFIX}{n}/SHA256SUMS" in keys)
+
+
+def remote_sets(bucket: Bucket) -> list[str]:
+    """Complete sets (SHA256SUMS present), oldest first."""
+    return complete(scan(bucket))
+
+
+def retention(names: list[str]) -> dict[str, list[str]]:
+    """The sets to keep -> the rules keeping them (newest set per day, ISO week and month, over the last N of each)."""
+    rules = (("daily", KEEP_DAILY, lambda t: t.date()),
+             ("weekly", KEEP_WEEKLY, lambda t: t.isocalendar()[:2]),
+             ("monthly", KEEP_MONTHLY, lambda t: (t.year, t.month)))
+    keep: dict[str, list[str]] = {}
+    for label, count, period in rules:
+        seen = []
+        for name in sorted(names, reverse=True):
+            p = period(stamp(name))
+            if p in seen:
+                continue
+            if len(seen) == count:
+                break
+            seen.append(p)
+            keep.setdefault(name, []).append(label)
+    return keep
+
+
+def prune(bucket: Bucket, now: datetime, dry_run: bool = False, protect: str = "") -> list[str]:
+    """Delete the complete sets retention() drops and stale incomplete ones; one line per set."""
+    sets = scan(bucket)
+    names = complete(sets)
+    keep = retention(names)
+    doomed = [n for n in names if n not in keep]
+    doomed += [n for n in sets if n not in names and n != protect and now - stamp(n) > INCOMPLETE_AFTER]
+    lines = []
+    for name in sorted(doomed):
+        if dry_run:
+            lines.append(f"would delete {name}")
+            continue
+        # SHA256SUMS first: a half-deleted set then reads as incomplete and the next run finishes it.
+        keys = sorted(sets[name], key=lambda k: not k.endswith("/SHA256SUMS"))
+        try:
+            for key in keys:
+                bucket.delete(key)
+            lines.append(f"deleted {name}")
+        except R2Error as exc:
+            lines.append(f"warning: kept {name}: {exc} (a bucket lock longer than the daily window?)")
+    return lines
 
 
 def put_set(bucket: Bucket, set_dir: Path) -> str:
@@ -180,11 +239,17 @@ def put_set(bucket: Bucket, set_dir: Path) -> str:
     return f"R2: uploaded {name} ({total // 1024} KiB) to {bucket.bucket}"
 
 
-def offsite(bucket: Bucket, set_dir: Path) -> str:
-    sets = remote_sets(bucket)
-    if sets and stamp(set_dir.name) - stamp(sets[-1]) < WEEK:
-        return f"R2: newest copy {sets[-1]} is under a week old; next upload after {stamp(sets[-1]) + WEEK:%Y-%m-%d %H:%M} UTC"
-    return put_set(bucket, set_dir)
+def offsite(bucket: Bucket, set_dir: Path, now: datetime | None = None) -> str:
+    """Upload tonight's set (unless R2 has it already), then rotate."""
+    now = now or datetime.now(timezone.utc)
+    if set_dir.name in remote_sets(bucket):
+        lines = [f"R2: {set_dir.name} is already in {bucket.bucket}"]
+    else:
+        lines = [put_set(bucket, set_dir)]
+    lines += [f"R2: {line}" for line in prune(bucket, now, protect=set_dir.name)]
+    names = remote_sets(bucket)
+    lines.append(f"R2: {len(names)} sets kept, {names[0]} to {names[-1]}" if names else "R2: no sets")
+    return "\n".join(lines)
 
 
 def get_set(bucket: Bucket, which: str, dest: Path) -> Path:
@@ -214,7 +279,8 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 0
     cmd, args = argv[0], argv[1:]
-    arity = {"offsite": 1, "put-set": 1, "list": 0, "get-set": 2, "check": 0}
+    arity = {"offsite": 1, "put-set": 1, "prune": len(args) if args in ([], ["--dry-run"]) else -1,
+             "list": 0, "get-set": 2, "check": 0}
     if arity.get(cmd) != len(args):
         print(USAGE, file=sys.stderr)
         return 2
@@ -232,8 +298,12 @@ def main(argv: list[str]) -> int:
             print(offsite(bucket, Path(args[0])))
         elif cmd == "put-set":
             print(put_set(bucket, Path(args[0])))
+        elif cmd == "prune":
+            print("\n".join(prune(bucket, datetime.now(timezone.utc), dry_run=bool(args))) or "nothing to delete")
         elif cmd == "list":
-            print("\n".join(remote_sets(bucket)) or "(no sets)")
+            names = remote_sets(bucket)
+            keep = retention(names)
+            print("\n".join(f"{n}  {', '.join(keep.get(n, ['(next prune deletes)']))}" for n in names) or "(no sets)")
         elif cmd == "get-set":
             print(get_set(bucket, args[0], Path(args[1])))
         else:

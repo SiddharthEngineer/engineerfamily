@@ -4,8 +4,9 @@
 
 ## Goal
 Every night the VPS dumps the prod Postgres databases (`wishlists`, `engineerfamily`, `strelitzia`, `umami`) into
-`~dev/backups/engineerfamily-db/<stamp>/` and keeps the 3 newest nights. About once a week the same run uploads the set
-to a private Cloudflare R2 bucket, where a lifecycle rule keeps it 8 weeks and a bucket lock stops early deletes. A
+`~dev/backups/engineerfamily-db/<stamp>/` and keeps the 3 newest nights. Every night the same run uploads the set to a
+private Cloudflare R2 bucket and rotates R2's copies: newest per day for 7 days, per week for 5 weeks, per month for 3
+months. A
 throwaway-container restore drill proves a dump restores, and `agents/DEPLOY.md` says how to restore for real.
 
 ## Context
@@ -51,12 +52,14 @@ real restore (stop the one service, drop and recreate its DB from the dump, star
 **Validate:** four `.dump` files + `roles.sql` + `SHA256SUMS` in the new set; restored wishlists counts match prod's.
 **Status:** ✅ (2026-12-07: set 2026-12-07_1928Z; wishlists 9 tables, engineerfamily 2, strelitzia 19 restored, counts equal prod)
 
-### Task 5: Weekly off-site copy in Cloudflare R2
+### Task 5: Off-site copies and their rotation in Cloudflare R2
 **Runs:** unattended (bucket, token and the first live upload are interactive, the owner's)
 **Files:** scripts/r2.py (new), tests/r2_test.py (new), scripts/backup-db.sh, scripts/restore-db-test.sh, tests/backup-test.sh, scripts/validate.sh, Makefile, scripts/vps/README.md, agents/DEPLOY.md (modify)
-**What:** `r2.py offsite|put-set|list|get-set|check` (stdlib SigV4, path-style, Content-MD5 on every PUT, SHA256SUMS
+**What:** `r2.py offsite|put-set|prune|list|get-set|check` (stdlib SigV4, path-style, Content-MD5 on every PUT, SHA256SUMS
 uploaded last and checked on download); `backup-db.sh` ends with `r2.py offsite` (note and exit 0 without `r2.env`);
-`restore-db-test.sh <db> r2[:<stamp>]`; `make db-r2 [cmd=check|list]`. README: bucket, lifecycle 56 d, lock 56 d, token.
+`restore-db-test.sh <db> r2[:<stamp>]`; `make db-r2 [cmd=check|list]`. `offsite` = upload + `prune` (restic-style `retention()`: 7 daily, 5 weekly, 3 monthly, counted over periods that have
+a set; incomplete sets over a day old go too; a set a bucket lock holds is kept with a warning). README: bucket, 6-day
+lock, no lifecycle rule, token.
 **Validate:** `python3 tests/r2_test.py` (AWS vectors, fake S3 that verifies signatures) and the R2 cases in
 `tests/backup-test.sh`; live: `make db-r2` → `R2 ok`, `make db-restore-test db=wishlists set=r2` → `restore ok`.
 **Status:** ✅ code (2026-12-07); live check after the owner's R2 setup
@@ -71,12 +74,12 @@ None on preprod. On the VPS (scripts/vps/README.md): after the R2 setup, `make d
 `systemctl --user list-timers engineerfamily-db-backup.timer` shows the next 03:30 UTC run.
 
 ## Decisions
-1. Dumps stay on the VPS as `dev` in `~/backups` (not `/srv`), 3 nights; the off-site copy is Cloudflare R2, weekly, 8
-   weeks (owner, 2026-12-07: fully in the cloud, no PC; R2's free tier covers it, and it is a different provider from the VPS).
+1. Dumps stay on the VPS as `dev` in `~/backups` (not `/srv`), 3 nights; R2 holds the full history (owner, 2026-12-07:
+   fully in the cloud, no PC and nothing in agent-runner; R2's free tier covers it, and it is a different provider).
 6. `scripts/r2.py` speaks the S3 API with the standard library (SigV4, checked against AWS's published vectors): nothing
    to install on the VPS, and no third-party binary holds the token.
-7. The script never deletes from R2: the lifecycle rule prunes and the bucket lock protects, so a stolen token can
-   add objects but can't wipe the copies.
+7. Rotation is the script's (owner, 2026-12-07): 7 daily, 5 weekly, 3 monthly, newest set per period. There is no
+   lifecycle rule, which would cut the monthlies short. A 6-day bucket lock keeps the last week safe from a stolen token.
 2. Custom-format dumps (`-Fc`) per database, so one database restores without touching the others.
 3. Roles are dumped without passwords; a rebuild re-sets them from `.env` with the `init-*-db.sh` scripts.
 4. The restore drill uses a throwaway container, so testing a backup never writes to prod.

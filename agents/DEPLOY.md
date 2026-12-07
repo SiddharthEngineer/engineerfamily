@@ -198,18 +198,20 @@ runs CI only (#104).
 Prod's `postgres-db` holds `wishlists`, `engineerfamily` (site permissions), `strelitzia` and `umami`. Each night at
 03:30 UTC the `engineerfamily-db-backup` user timer (`scripts/vps/README.md`) runs `scripts/backup-db.sh` as `dev`: one
 `pg_dump -Fc` per database, `roles.sql` (roles without passwords) and `SHA256SUMS` in
-`~/backups/engineerfamily-db/<YYYY-MM-DD_HHMMZ>/`, newest 3 kept. About once a week (when R2's newest copy is 6½ days
-old) the same run uploads the set to Cloudflare R2 (`scripts/r2.py`, objects `engineerfamily-db/<stamp>/…`, SHA256SUMS
-last). R2 keeps each copy 8 weeks: a lifecycle rule deletes it at 56 days and a bucket lock stops anyone, the VPS's
-token included, deleting it sooner. R2 setup and credentials: `scripts/vps/README.md`.
+`~/backups/engineerfamily-db/<YYYY-MM-DD_HHMMZ>/`, newest 3 kept on the VPS for quick restores. The same run then
+uploads the set to Cloudflare R2 (`scripts/r2.py`, objects `engineerfamily-db/<stamp>/…`, SHA256SUMS last) and rotates
+R2's copies. R2 holds the full history: the newest set of each of the last 7 days, 5 weeks (ISO) and 3 months (this month and the two before), about 13 sets. Counts are of periods that have a set, so a
+gap in backups never deletes the last good sets. The script does all deleting (no R2 lifecycle rule). A 6-day R2 bucket
+lock stops a stolen VPS token from wiping the last week. R2 setup and credentials: `scripts/vps/README.md`.
 
 - **Run one now:** `make db-backup` (from `~/src/engineerfamily`; read-only on prod).
 - **Check a set restores:** `make db-restore-test db=wishlists [set=<dir>|r2|r2:<stamp>]` restores into a throwaway `postgres:16-alpine`
   (no network, no volume) and prints each table's row count beside prod's. Run it after any change to the backup
   scripts, and now and then as a drill. It never writes to prod.
 - **Last night's run:** `journalctl --user -u engineerfamily-db-backup -n 20`; `ls ~/backups/engineerfamily-db`.
-- **Off-site copies:** `make db-r2` (credentials work, newest copy) and `make db-r2 cmd=list`. `set=r2` restores R2's
-  newest copy, so a drill from R2 proves the off-site copy too.
+- **Off-site copies:** `make db-r2` (credentials work, newest copy); `make db-r2 cmd=list` (each set and the rule that
+  keeps it: daily, weekly, monthly); `make db-r2 cmd=prune` / `cmd="prune --dry-run"` to rotate by hand. `set=r2`
+  restores R2's newest copy, so a drill from R2 proves the off-site copy too.
 
 **Restoring prod (owner only).** One database at a time; the others keep running. Services: `wishlists` → `wishlists`
 (profile `wishlists`), `engineerfamily` → `app`, `strelitzia` → `strelitzia`, `umami` → `umami` (profile `umami`).
