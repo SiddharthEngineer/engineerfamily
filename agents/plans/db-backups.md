@@ -1,5 +1,5 @@
 # Plan: Nightly prod database backups
-**Status:** 🔄 In progress
+**Status:** 🟡 Code done 2026-12-07; timer install is the owner's (scripts/vps/README.md)
 **Risk:** review (new VPS timer that reads prod Postgres; restore runbook)
 
 ## Goal
@@ -26,7 +26,7 @@ dump, `SHA256SUMS`, rename to `<stamp>` (`YYYY-MM-DD_HHMMZ`, UTC), prune to N. `
 `postgres:16-alpine` with `--network none` and no volume, `roles.sql`, `pg_restore -C --exit-on-error`, prints restored
 table row counts beside prod's (counts only), removes the container. `BACKUP_CONTAINER` overrides the container lookup.
 **Validate:** `bash tests/backup-test.sh` → `ok` lines (dump, checksums, prune to 3, restore counts match).
-**Status:** ❌
+**Status:** ✅ (2026-12-07, 598c413; backup-test 7/7 on the VPS)
 
 ### Task 2: systemd user timer
 **Runs:** unattended (install is interactive, the owner's)
@@ -34,7 +34,7 @@ table row counts beside prod's (counts only), removes the container. `BACKUP_CON
 **What:** oneshot service running `/srv/engineerfamily-prod/scripts/backup-db.sh`; timer `*-*-* 03:30:00 UTC`,
 `Persistent=true`, `RandomizedDelaySec=10m`. README: install steps (linger, copy units, enable, check).
 **Validate:** `systemd-analyze verify` on the VPS → no errors.
-**Status:** ❌
+**Status:** ✅ (2026-12-07, 598c413; install pending, owner)
 
 ### Task 3: Restore runbook
 **Runs:** unattended
@@ -42,14 +42,14 @@ table row counts beside prod's (counts only), removes the container. `BACKUP_CON
 **What:** "Database backups" section: what runs where, retention, `make db-backup`, `make db-restore-test db=<db>`, and a
 real restore (stop the one service, drop and recreate its DB from the dump, start it), owner-only.
 **Validate:** `scripts/validate.sh` passes.
-**Status:** ❌
+**Status:** ✅ (2026-12-07, 598c413)
 
 ### Task 4: Drill on the VPS
 **Runs:** interactive (reads prod Postgres)
 **Files:** none
 **What:** from `~/src/engineerfamily` on this branch: `make db-backup`, then `make db-restore-test db=wishlists`.
 **Validate:** four `.dump` files + `roles.sql` + `SHA256SUMS` in the new set; restored wishlists counts match prod's.
-**Status:** ❌
+**Status:** ✅ (2026-12-07: set 2026-12-07_1928Z; wishlists 9 tables, engineerfamily 2, strelitzia 19 restored, counts equal prod)
 
 ## Validation
 - `scripts/validate.sh` passes (includes `backup-test`).

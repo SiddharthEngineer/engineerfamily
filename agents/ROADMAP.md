@@ -29,7 +29,7 @@ New engineerfamily plans go here. E1 ([header-fit](plans/done/header-fit.md), #5
 | E15 | Pins 3/3: preprod floats on each child's newest tag (overrides and a `preprod` freeze key); `preprod-deploy` needs `ref=<tag|branch>`, never a sha; `components.toml` is prod's and only `make prod-release` moves it (one release-pins PR per release) | [components-3-float](plans/components-3-float.md) | review | ✅ 2026-10-29 | E13, agent-runner A33 |
 | E16 | Xmas Wishlists 1/2: `wishlists` service (xmas-gifts repo), DB init, make targets, pin on hold | [wishlists-1-service](plans/wishlists-1-service.md) | review | 🟡 2026-12-02: built, PR open; reinstall `scripts/vps/engineerfamily-deploy` on the VPS before the next deploy | xmas-gifts W10 |
 | E17 | Xmas Wishlists 2/2: nginx `/wishlists/`, header tab, go-live doc; left on preprod for review | [wishlists-2-route](plans/wishlists-2-route.md) | review | 🟡 2026-12-02: built, PR open; awaiting preprod review, then go-live (DEPLOY.md "Wishlists go-live") | E16 |
-| E18 | Nightly prod DB backups: dumps on the VPS (3 nights), weekly copy to the PC's D: drive (8 weeks, agent-runner), restore drill and runbook | [db-backups](plans/db-backups.md) | review | 🔄 | - |
+| E18 | Nightly prod DB backups: dumps on the VPS (3 nights), weekly copy to the PC's D: drive (8 weeks, agent-runner), restore drill and runbook | [db-backups](plans/db-backups.md) | review | 🟡 2026-12-07: built and drilled, PR open; install the timer after the next prod release (scripts/vps/README.md) | - |
 
 ## Backlog
 - Dark mode for the engineerfamily pages and the site header (user, 2026-10-22: "future change"). Today the header is always light.
