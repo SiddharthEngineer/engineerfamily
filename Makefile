@@ -81,6 +81,7 @@ help:
 	@echo ""
 	@echo "  Preprod (acts on $(PREPROD_DIR), from any directory):"
 	@echo "    preprod-deploy   ref=<tag|branch> (required) in $(PREPROD_DIR), the children at their newest tags (strelitzia=/wordle=/wishlists= override), rebuild, reload nginx"
+	@echo "                     ref=<site tag> pinned=1 tests the production release with its component pins"
 	@echo "    preprod-up       Start preprod containers"
 	@echo "    preprod-down     Stop preprod containers"
 	@echo "    preprod-build    Rebuild preprod images"
@@ -215,10 +216,17 @@ preprod-deploy:
 	@export STRELITZIA_PREPROD_DIR=$(STRELITZIA_PREPROD_DIR) WORDLE_PREPROD_DIR=$(WORDLE_PREPROD_DIR) \
 		XMAS_PREPROD_DIR=$(XMAS_PREPROD_DIR); s=$(CURDIR)/scripts; \
 		r=$$(bash $$s/preprod-ref.sh $(PREPROD_DIR) '$(ref)') || exit 2; \
+		mode=; \
+		if [ '$(pinned)' = 1 ]; then \
+			case "$$r" in refs/tags/*) mode=--pinned ;; \
+				*) echo "preprod-deploy: pinned=1 requires ref=<site tag>" >&2; exit 2 ;; esac; \
+		fi; \
 		toml=$$(mktemp); trap 'rm -f "$$toml"' EXIT; children=; \
 		if git -C $(PREPROD_DIR) show "$$r:components.toml" >"$$toml" 2>/dev/null; then \
-			children=$$(bash $$s/preprod-pins.sh "$$toml" strelitzia='$(strelitzia)' wordle='$(wordle)' \
+			children=$$(bash $$s/preprod-pins.sh "$$toml" $$mode strelitzia='$(strelitzia)' wordle='$(wordle)' \
 				wishlists='$(wishlists)') || exit 2; \
+		elif [ -n "$$mode" ]; then \
+			echo "preprod-deploy: pinned=1 requires components.toml at $(ref)" >&2; exit 2; \
 		fi; \
 		git -C $(PREPROD_DIR) checkout -q -B preprod $$r || exit 1; \
 		echo "→ engineerfamily-preprod at $$(git -C $(PREPROD_DIR) log --oneline -1)"; \

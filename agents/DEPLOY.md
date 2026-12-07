@@ -42,23 +42,22 @@ it once per page with `cache: 'no-store'`, so a deploy shows up on the next page
 
 ### Child repo pins (`components.toml`)
 
-`components.toml` at the repo root pins each child repo (Strelitzia, Wordle) to a tag: `tag` is the version **prod**
+`components.toml` at the repo root pins each child repo (Strelitzia, Wordle, xmas-gifts) to a tag: `tag` is the version **prod**
 runs. Prod deploys check each child out at its pin in `/srv/<Repo>-prod` before they build, so an engineerfamily tag names
 one exact set of versions: deploying it deploys its pins, and rolling back rolls the children back too. A ref from before
 the pins (no `components.toml`) leaves the child checkouts as they are.
 
-- **Only `make prod-release` moves a pin.** When a child has a tag newer than main's pin, prod-release opens, merges and
-  tags one "Release pins: strelitzia vA, wordle vB" PR, then ships that tag. Child merges don't touch this repo.
-  `hold = "reason"` on a component keeps prod-release from moving it (listed as `held: <reason>`).
-- **Preprod floats.** `preprod-deploy` checks each child out at its newest `vX.Y.Z` tag on GitHub, not at the pin, and
+- **Release pins.** For browser QC, group the intended pin changes in a PR before staging the batch.
+  The unversioned `make prod-release` flow creates its own pins PR when it finds newer tags.
+  `hold = "reason"` keeps that automatic flow from moving the component.
+- **Preprod pins for QC.** `preprod-deploy pinned=1` uses each production pin. Without that option, the command defaults to
+  the newest `vX.Y.Z` tags on GitHub and
   prints `→ <name> at <ref> (newest|override|preprod key)`. `strelitzia=<tag|branch>` / `wordle=<tag|branch>` override one
   child for one deploy (e.g. an engineerfamily branch with a child branch); an optional `preprod = "<tag|branch>"` key on a
   component freezes preprod on it.
 - **Reading them:** `python3 scripts/components.py list` (or `get <name> tag`, `newest <name>`); `check [--remote]` is the
   validation `scripts/validate.sh` runs (`--offline` skips checking the tags exist on GitHub). `set <name> tag <vX.Y.Z>` is
   prod-release's edit.
-- **Preprod for a child PR** still runs that PR's head: the runner's `preprod.sh` checks the PR sha out in
-  `/srv/<Repo>-preprod` and rebuilds only that service, without `preprod-deploy`. The next `preprod-deploy` puts the newest tag back.
 - **`make strelitzia-deploy` / `make wordle-deploy`** default to the pin in `/srv/engineerfamily-prod/components.toml`;
   `ref=` still overrides (e.g. `ref=origin/trunk` for a hand deploy of the head). Prod's pins never float.
 - The root deploy script maps component names to `/srv` dirs itself and takes only a `vX.Y.Z` tag from the repo.
@@ -81,8 +80,23 @@ anything is checked out (`scripts/preprod-ref.sh`), and so are the child overrid
 `make preprod-wordle-deploy [ref=<tag|branch>]` (default: Wordle's newest tag). It checks the ref out in
 `/srv/engineerfamily-preprod`, the children at their newest tags (or override, or `preprod` key), writes `version.json`
 (the header shows the tag, the branch, or `vX.Y.Z+N` for main), rebuilds the stack (`up -d --build --remove-orphans`) and
-recreates nginx. Push first, because it deploys what is on GitHub. The runner deploys each PR's branch this way
-(`ref={branch}` in `agents/runner.toml`), and `ref=main` again after a merge.
+recreates nginx. Push first, because it deploys what is on GitHub.
+
+#### Browser QC for a release batch
+
+After code review and merge, choose a single engineerfamily release tag for the batch. If the batch includes child
+changes, open one engineerfamily PR that updates the relevant `components.toml` pins to their merged child tags.
+Use the site tag for the merged pins PR. Review the release contents with `make prod-changes v=<site-tag>`.
+Use a candidate at or after the first buildable Wishlists pin (`v0.2.11` in the site manifest). Earlier site
+tags can pin the legacy Streamlit tag without a Dockerfile. The Wishlists production profile remains opt-in.
+
+On the VPS, run `make preprod-deploy ref=<site-tag> pinned=1` when the batch is ready for browser QC. This checks out
+the production pins from that site tag and rejects component overrides. Record the site tag and the component tags from
+the deploy output with the QC results. Rebuild and validate the new candidate if the batch changes. Run
+`make preprod-down` when active testing ends. This preserves the preprod database volumes.
+
+When QC passes, the owner can release the same batch from the VPS with `make prod-release v=<site-tag>`. Preview it
+with `make prod-release v=<site-tag> dry=1`. The unversioned release command can select newer changes.
 
 #### Prod Deploy
 
@@ -154,7 +168,8 @@ anything. Real addresses go only in the `/srv` `.env` files, never in the repo, 
 
 #### How a prod deploy works
 
-There is no GitHub workflow: SSH to the VPS is tailnet-only since 2026-12-05, so GitHub's runners can't reach it (#104).
+Connect to the VPS over tailnet SSH, then run the deploy from the development checkout. The GitHub workflow now
+runs CI only (#104).
 `make deploy-prod ref=<tag|branch>` and `make prod-release` step 4 run `scripts/deploy-prod.sh` from the dev clone:
 
 1. Resolves `ref` as a tag, else a branch, on origin (never a bare sha).
@@ -174,7 +189,7 @@ There is no GitHub workflow: SSH to the VPS is tailnet-only since 2026-12-05, so
 | `/srv/engineerfamily-prod` | Prod checkout (branch `prod`, compose project `engineerfamily`). |
 | `/srv/engineerfamily-preprod` | Preprod checkout (branch `preprod`, compose project `engineerfamily-preprod`, port 8080). |
 | `/srv/Strelitzia-prod` | Prod dashboard build context, detached at its pinned tag (every prod deploy, `make strelitzia-deploy`). |
-| `/srv/Strelitzia-preprod` | Preprod dashboard build context, at its newest tag after `preprod-deploy`; moved to review-PR heads by Strelitzia's `scripts/agent/preprod.sh`. |
+| `/srv/Strelitzia-preprod` | Preprod dashboard build context, at the site tag's pin for browser QC or the ref resolved by a floating preprod deploy. |
 | `/srv/Wordle-prod` | Prod Wordle solver build context, detached at its pinned tag (every prod deploy, `make wordle-deploy [ref=<sha>]`). |
 | `/srv/Wordle-preprod` | Preprod Wordle solver build context, at its newest tag after `preprod-deploy` (`make preprod-wordle-deploy [ref=<tag|branch>]`). |
 

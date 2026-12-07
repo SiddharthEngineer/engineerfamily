@@ -48,6 +48,8 @@ git init -q "$w"
 pins "$w"; commit "$w" "site one" v1.0.0
 git -C "$w" checkout -q -b agent/x
 pins "$w" 'preprod = "v1.2.0"'; commit "$w" "freeze strelitzia"
+git -C "$w" checkout -q --detach
+commit "$w" "release candidate" v1.1.0
 git -C "$w" checkout -q main
 git init -q --bare "$tmp/ef.git"
 git -C "$w" remote add origin "$tmp/ef.git"
@@ -131,6 +133,20 @@ deploy ref=v1.0.0
 expect tag "exit 0" [ "$rc" = 0 ]
 expect tag "at the tag" [ "$(at "$tmp/ef-preprod")" = "$(tag_sha "$tmp/ef-preprod" v1.0.0)" ]
 echo "ok  ref=v1.0.0 deploys the tag"
+
+# The browser QC release candidate uses every production pin, even with newer tags and a preprod key.
+deploy ref=v1.1.0 pinned=1
+expect pinned "exit 0" [ "$rc" = 0 ]
+for child in Strelitzia Wordle; do
+    expect pinned "$child at the production pin" \
+        [ "$(at "$tmp/$child-preprod")" = "$(tag_sha "$tmp/$child-preprod" v1.0.0)" ]
+done
+deploy ref=v1.0.0 pinned=1 wordle=v1.10.0
+expect pinned "override refused" [ "$rc" != 0 ]
+expect pinned "site checkout preserved" [ "$(at "$tmp/ef-preprod")" = "$(tag_sha "$tmp/ef-preprod" v1.1.0)" ]
+deploy ref=agent/x pinned=1
+expect pinned "branch refused" [ "$rc" != 0 ]
+echo "ok  pinned=1 tests the production pins and requires a site tag without overrides"
 
 # preprod-wordle-deploy: newest by default, ref= a branch, a sha refused.
 wordle() {  # wordle <make args...>
