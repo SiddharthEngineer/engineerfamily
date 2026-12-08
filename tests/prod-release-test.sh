@@ -90,6 +90,7 @@ EOF
 cat >"$tmp/bin/agent-runner" <<'EOF'
 #!/usr/bin/env bash
 echo "agent-runner $*" >>"$CALLS"
+[ "$1 $2" != "qc --verify-release" ] || exit "${FAKE_QC_RC:-0}"
 [ "$1 $2 $3" != "versions sync ${FAKE_SYNC_FAIL:-none}" ] || exit 3
 if [ "$*" = "versions sync engineerfamily" ] && git -C "$EF_ORIGIN" log -1 --format=%s main | grep -q '/release/pins-' \
     && [ -z "$(git -C "$EF_ORIGIN" tag --points-at main)" ]; then
@@ -213,9 +214,9 @@ expect g "preview" has "strelitzia: v1.0.0 → v1.2.0 (newest tag, pinned by thi
 expect g "target main" has "engineerfamily: v1.0.0 → main"
 expect g "lists the set" has "set strelitzia tag v1.2.0"
 expect g "lists the PR" has "pr create --repo SiddharthEngineer/engineerfamily --base main"
-expect g "lists the promote" has "agent-runner versions promote strelitzia v1.2.0"
+expect g "lists browser QC" has "Stage <new tag> for browser QC"
 expect g "nothing made" [ "$(calls 'ef-deploy')$(calls 'versions promote')$(calls 'gh pr ')" = 000 ]
-expect g "lists the deploy" has "scripts/deploy-prod.sh <new tag>"
+expect g "no deployment step" lacks "scripts/deploy-prod.sh <new tag>"
 expect g "no branch" [ -z "$(git -C "$tmp/ef.git" branch --list 'release/*')" ]
 expect g "no worktree" [ "$(git -C "$tmp/dev-ef" worktree list | wc -l)" = 1 ]
 echo "ok  (g) dry run: preview and commands, no branch, PR, deploy or promote"
@@ -242,10 +243,16 @@ echo "ok  (i) red CI: stops at the PR, nothing deployed or promoted"
 # (j) the release: one PR changing only Strelitzia's tag line, merged, tagged v1.3.0, deployed, then promoted.
 release y
 expect j "exit 0" [ "$rc" = 0 ]
-expect j "prompt" has "Ship to prod (Release pins: strelitzia v1.2.0)? [y/N]"
+expect j "prompt" has "Prepare a candidate (Release pins: strelitzia v1.2.0)? [y/N]"
 expect j "one PR" [ "$(calls 'gh pr create')$(calls 'gh pr merge 99 --repo SiddharthEngineer/engineerfamily --merge --delete-branch')" = 11 ]
 expect j "title and label" [ "$(calls 'gh pr create .*--label release-pins --title Release pins: strelitzia v1.2.0 ')" = 1 ]
 expect j "only the tag line" [ "$(git -C "$tmp/ef.git" diff main^1 main | grep -E '^[-+][^-+]')" = "$(printf -- '-tag = "v1.1.0"\n+tag = "v1.2.0"')" ]
+expect j "candidate only" [ "$(calls 'ef-deploy deploy')$(calls 'versions promote')" = 00 ]
+FAKE_QC_RC=1 release y v1.3.0
+expect j "unapproved candidate is blocked" [ "$rc" != 0 ]
+expect j "blocked before deploy" [ "$(calls 'ef-deploy deploy')" = 0 ]
+release y v1.3.0
+expect j "approval checked" [ "$(calls 'qc --verify-release v1.3.0')" = 1 ]
 expect j "deploy v1.3.0" deployed v1.3.0
 expect j "promotes" [ "$(calls 'versions promote engineerfamily v1.3.0')$(calls 'versions promote strelitzia v1.2.0')$(calls 'versions promote wordle v1.0.1')" = 111 ]
 expect j "summary" has "✓ v1.3.0 on prod: strelitzia v1.2.0, wordle v1.0.1"
