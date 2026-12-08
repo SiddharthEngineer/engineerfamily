@@ -161,6 +161,23 @@ needs the service up**: do steps 1 and 2 first, or the health check fails after 
 3. `make prod-release v=<tested site tag>`, and check `curl -s https://engineerfamily.net/wishlists/api/health` from
    outside.
 
+#### Backup timer (ROADMAP E18): after the next prod release
+
+**Still to do.** R2, `~/.config/engineerfamily/r2.env` and linger are set up (2026-12-08), and the first R2 copy is in.
+The nightly timer runs `/srv/engineerfamily-prod/scripts/backup-db.sh`, which prod gets with its first release after
+PR #111. After that `make prod-release`, as `dev` on the VPS:
+
+1. Check prod has the script: `ls /srv/engineerfamily-prod/scripts/backup-db.sh`.
+2. Install the timer (the `scripts/vps/README.md` steps; skip `enable-linger`, already on):
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   cp /srv/engineerfamily-prod/scripts/vps/engineerfamily-db-backup.{service,timer} ~/.config/systemd/user/
+   systemctl --user daemon-reload && systemctl --user enable --now engineerfamily-db-backup.timer
+   systemctl --user list-timers engineerfamily-db-backup.timer   # NEXT: 03:30 UTC
+   ```
+3. The next morning: `journalctl --user -u engineerfamily-db-backup -n 20` and `make db-r2 cmd=list` show the new set.
+4. Delete this section, mark E18 ✅ in `agents/ROADMAP.md`, and close issue #113.
+
 #### Site permissions setup (ROADMAP M2)
 
 The site permissions (README.md, **Site permissions**) need their DB and `.env` values in each env. Until then the app
