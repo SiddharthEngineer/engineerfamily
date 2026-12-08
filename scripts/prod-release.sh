@@ -12,7 +12,8 @@
 # 3b. Pins moved: a release/pins-<UTC time> branch from origin/main with each move (components.py set), one
 #    "Release pins: …" PR (label release-pins), gh pr checks --watch, gh pr merge --merge, then versions sync
 #    engineerfamily tags the merge: that tag ships. Red CI or a failed merge stops here, naming the PR.
-# 4. scripts/deploy-prod.sh <tag>, on this VPS. 5. Health checks (6 tries, $HEALTH_WAIT s apart, default 10).
+# 4. An unversioned call stops at candidate preparation. An explicit tag must pass the QC approval check before VPS deployment.
+# 5. Health checks (6 tries, $HEALTH_WAIT s apart, default 10).
 # 6. Only then: versions promote engineerfamily <tag>, and versions promote <child> <pin> for each child whose pin moved.
 # A failure at 4 or 5 promotes nothing. --dry-run syncs with --dry-run, shows the preview and the commands; no prompt,
 # no branch.
@@ -107,14 +108,25 @@ if [ "$dry" = 1 ]; then
         echo "  $gh pr checks <pr> --watch --fail-fast; $gh pr merge <pr> --merge --delete-branch"
         echo "  agent-runner versions sync engineerfamily   (tags the merge: <new tag>)"
         tag="<new tag>"
-        promotes=("engineerfamily $tag" ${promotes[@]+"${promotes[@]}"})
     fi
+    if [ -z "$asked" ]; then
+        echo "  Stage $tag for browser QC, then run make prod-release v=$tag after approval."
+        exit 0
+    fi
+    echo "  agent-runner qc --verify-release $tag"
     echo "  scripts/deploy-prod.sh $tag   (git push --force origin <$tag>:prod; sudo engineerfamily-deploy deploy prod; status prod)"
     echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health, $site/wishlists/api/health"
     for p in ${promotes[@]+"${promotes[@]}"}; do echo "  agent-runner versions promote $p"; done
     exit 0
 fi
-if [ "$tag" = main ]; then printf 'Ship to prod (%s)? [y/N] ' "$release_title"; else printf 'Ship %s to prod? [y/N] ' "$tag"; fi
+if [ "$tag" = main ]; then
+    printf 'Prepare a candidate (%s)? [y/N] ' "$release_title"
+elif [ -z "$asked" ]; then
+    printf 'Candidate %s is ready for browser QC. After approval, run make prod-release v=%s.\n' "$tag" "$tag"
+    exit 0
+else
+    printf 'Ship %s to prod? [y/N] ' "$tag"
+fi
 read -r answer || answer=
 case $answer in y|Y|yes) ;; *) echo "Not shipped."; exit 1 ;; esac
 
@@ -150,12 +162,21 @@ if [ "$tag" = main ]; then
     merge=$("$gh" pr view "$pr" --repo "$site_repo" --json mergeCommit --jq '.mergeCommit.oid // empty') || merge=
     [ -n "$merge" ] || die "PR #$pr merged, but gh can't name its merge commit; nothing deployed. Run make prod-release v=<its tag>"
     tag=$(git tag --points-at "$merge" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true
-    [ -n "$tag" ] || die "PR #$pr merged, but its merge ${merge:0:12} has no vX.Y.Z tag; nothing deployed. Run agent-runner versions sync engineerfamily, then make prod-release v=<its tag>"
+    if [ -z "$tag" ]; then
+        printf 'Pins PR #%s merged. The runner will tag the candidate after base CI passes. Stage that tag for browser QC.\n' "$pr"
+        exit 0
+    fi
     echo "→ PR #$pr merged as $tag"
     promotes=("engineerfamily $tag" ${promotes[@]+"${promotes[@]}"})
 fi
 
 # ─── 4. deploy ──────────────────────────────────────────
+if [ -z "$asked" ]; then
+    printf 'Candidate %s is ready for browser QC. After approval, run make prod-release v=%s.
+' "$tag" "$tag"
+    exit 0
+fi
+agent-runner qc --verify-release "$tag" || die "browser QC approval is missing or does not match $tag and its pins"
 bash scripts/deploy-prod.sh "$tag" || die "deploying $tag failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
 
 # ─── 5. health ──────────────────────────────────────────

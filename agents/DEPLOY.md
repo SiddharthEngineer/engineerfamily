@@ -15,7 +15,7 @@ Since E11 (2026-10-23) versions come from the runner (agent-runner `versions`, o
 3. **The next merge starts the next minor**: `v1.5.0` and a new `v1.5` pre-release. Major bumps stay by hand
    (`agent-runner versions promote … --next-major`).
 
-Plan or doc commits pushed straight to `main` get no tag. The old `v*-preprod` tags and `release-v*` branches stay as
+Plan or doc commits pushed straight to `main` do not trigger a tag on their own. Deployable direct commits can trigger a tag after push CI passes. The old `v*-preprod` tags and `release-v*` branches stay as
 history; nothing creates them any more.
 
 `prod` is the deployment state branch: it points to what prod runs, and `scripts/deploy-prod.sh` moves it. The `preprod`
@@ -278,3 +278,7 @@ Edits reach preprod with `make preprod-deploy` and prod with `make prod-release`
 Strelitzia with `make strelitzia-deploy`, and for the Wordle solver with `make wordle-deploy [ref=<sha>]`
 (preprod: `make preprod-wordle-deploy [ref=<tag|branch>]`). `prod-release`, `deploy-prod` and `preprod-deploy` build `wordle` too, so
 `/srv/Wordle-prod` and `/srv/Wordle-preprod` must exist first. Use `make local-up` to run the dev tree.
+
+### Production approval
+
+Run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, use the browser QC loop to stage that tag with its pins. After the loop records approval, run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.

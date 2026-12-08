@@ -38,7 +38,7 @@ for each conf. CI runs the same on every PR.
 
 ## Rules
 - Public repo (`origin` = SiddharthEngineer/engineerfamily, base `main`, merge commits).
-- Work on a branch, open a PR to `main`. Validate before claiming a config works: `scripts/validate.sh`.
+- Validate before claiming a config works: `scripts/validate.sh`.
 - Never commit server-only files (`.env`, `services/nginx/ssl/`, `.htpasswd*`). Never print secrets.
 - Never `chown`, force-push `main`, drop volumes or databases, or run as root.
 - Prod is the user's: never tag, deploy or restart prod (`prod-release`, `deploy-prod`, `strelitzia-deploy`, `-p engineerfamily`).
@@ -47,3 +47,7 @@ for each conf. CI runs the same on every PR.
   and the owner's own) and one non-admin. Use the dev test account by default, the non-admin for permission checks, and
   the owner's own account only when a step names it. Never sign in, sign out or type a password yourself.
 - When a plan task finishes: set its Status in the plan and the ROADMAP row. Git history and PRs are the changelog.
+
+## Landing changes
+
+Use the configured base branch. Push narrowly scoped docs, plans, and roadmap edits directly after validation with a normal fast-forward push. Use two substantive files and 25 changed lines as the ceiling, excluding plan bookkeeping. Changes to auth, permissions, data, CI, deploys, release controls, or runner behavior require a PR regardless of size. Once the installed release tooling supports direct code commits, small reversible runtime fixes can also go direct if they pass the same limits and risk gate. Merge reviewed PRs after independent review and green CI. Run any browser acceptance checks against the tagged release batch.

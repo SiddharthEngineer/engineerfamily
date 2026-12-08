@@ -17,7 +17,7 @@ conversation can implement and validate on its own, unattended.
 
 ## 2. Decide risk with the user
 - `low`: may auto-merge to main after green validation. Fits docs, tests, small refactors and lint fixes, and scraper or prompt tweaks.
-- `review`: a PR that a fresh-context validator reviews, then tests on preprod, before it merges (a merge deploys nothing:
+- `review`: a PR that a fresh-context validator reviews, before it merges. Browser QC runs on the tagged release batch (a merge deploys nothing:
   prod deploys stay the user's). Use it for everything else, and whenever you're unsure.
 - `agent-runner gate --config agents/runner.toml` re-checks a `low` plan after the code is written and downgrades it to `review` if the diff
   touches high-risk paths (`[gate] high_risk` in `agents/runner.toml`), goes over the size budget, or weakens tests. Tell the user this.
@@ -45,6 +45,7 @@ took 19–73 turns; plans touching 22–49 files took 100–180 turns and most o
 # Plan: <Title>
 **Status:** ❌ Not started | 🔄 In progress | ✅ Complete (YYYY-MM-DD)
 **Risk:** low | review (one-line reason)
+**Landing:** direct | pr (per AGENTS.md, with exact files and validation)
 **Issue:** #n (optional)
 **Depends on:** <slug> (optional; an earlier part of a split plan)
 
