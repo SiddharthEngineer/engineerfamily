@@ -205,6 +205,7 @@
       link.className = 'item version';
       link.href = version.url;
       link.title = 'Deployed version';
+      link.setAttribute('aria-label', `Deployed version ${version.label}`);
       link.textContent = `Version ${version.label}`;
       const rule = document.createElement('div');
       rule.className = 'rule';

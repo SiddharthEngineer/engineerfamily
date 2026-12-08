@@ -1,5 +1,5 @@
 # Plan: Header version link gets an accessible name (portable-runner pilot)
-**Status:** 📝 2026-12-07: approved by the owner as the agent-runner portable-runner pilot
+**Status:** 🟡 2026-12-07: code done (this commit); preprod human test steps pending
 **Risk:** low (one attribute in the shared header; no layout, routing or data change)
 **Queue:** yes
 
