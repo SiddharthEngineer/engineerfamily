@@ -14,7 +14,7 @@
 	preprod-applypilot-db-init preprod-applypilot-up preprod-applypilot-logs \
 	shell-app shell-streamlit \
 	prod-release deploy-prod check-github-cli \
-	prod-changes
+	prod-changes db-backup db-restore-test db-r2
 
 # Prod and preprod targets always act on the deploy checkouts in /srv, wherever make runs from (e.g. the dev clone
 # in ~/src). Those checkouts hold the untracked .env and htpasswd files and sit next to the pinned Strelitzia
@@ -77,6 +77,9 @@ help:
 	@echo "    wishlists-db-init Create the wishlists role + DB in postgres-db (idempotent)"
 	@echo "    wishlists-deploy Check out xmas-gifts at its pin (or ref=<sha|tag|origin/main>) in $(XMAS_PROD_DIR), rebuild only wishlists"
 	@echo "    wishlists-logs   Tail the Xmas Wishlists logs"
+	@echo "    db-backup        Dump the prod databases to ~/backups/engineerfamily-db, keep 3 sets (to=<dir> keep=<n>)"
+	@echo "    db-restore-test  db=<name> [set=<dir>|r2|r2:<stamp>]: restore a dump into a throwaway container, compare row counts"
+	@echo "    db-r2            cmd=check|list|prune|\"prune --dry-run\": the off-site copies in Cloudflare R2"
 	@echo "    (applypilot-* names still work as deprecated aliases)"
 	@echo ""
 	@echo "  Preprod (acts on $(PREPROD_DIR), from any directory):"
@@ -202,6 +205,18 @@ wishlists-deploy:
 
 wishlists-logs:
 	$(PROD) --profile wishlists logs -f --tail=100 wishlists
+
+# Backups: the clone's scripts, read-only against prod's postgres-db (the nightly timer runs the /srv/engineerfamily-prod
+# copy). Restoring for real is a manual, owner-only runbook: agents/DEPLOY.md "Database backups".
+db-backup:
+	bash $(CURDIR)/scripts/backup-db.sh $(if $(to),--dir $(to)) $(if $(keep),--keep $(keep))
+
+db-restore-test:
+	@test -n '$(db)' || { echo "db-restore-test needs db=<name> (e.g. db=wishlists)" >&2; exit 2; }
+	bash $(CURDIR)/scripts/restore-db-test.sh $(db) $(set)
+
+db-r2:
+	python3 $(CURDIR)/scripts/r2.py $(or $(cmd),check)
 
 # ─── Preprod ─────────────────────────────────────────────
 # The everyday way to put an engineerfamily change on preprod: no GitHub workflow, run from the VPS.
