@@ -17,18 +17,26 @@ Layout and routing are in `README.md`; how deploys work is in `agents/DEPLOY.md`
 `scripts/validate.sh`: `bash -n` on the scripts, compose `config -q` for local/preprod/prod with `.env.template`, and `nginx -t`
 for each conf. CI runs the same on every PR.
 
-## PIV loop (commands in `.claude/commands/`)
-`/plan` (always with the user; sets risk) → `/implement <plan>` or `/schedule-build <slug>` (unattended on the VPS)
-→ `/validate` → `/ship` (risk gate and required code review). Bugs start with `/rca`.
+## Workflow (skills in `.claude/skills/`, mirrored to `.agents/skills/` for Codex by `scripts/sync-skills.sh`)
+Nothing runs on a timer: every agent is a session the owner starts and can watch, on the VPS, PC or laptop.
+GitHub is the queue: PRs, their labels and comments.
+- `/plan` (with the owner; asks how it lands: `direct`, `pr` or `pr+qc`, `Merge: auto|hold`) → `/implement <plan>` → lands
+  it. `/ship` lands loose work or merges a ready PR. `/status` shows everything open.
+- **Review:** `.github/workflows/review.yml` reviews every PR when it opens (re-run: add the `review` label) and labels it
+  `review-ok` or `review-changes`.
+- **QC:** `/qc`, run in the desktop app on the PC or laptop, deploys every PR labelled `qc-requested` to preprod, tests
+  it in the built-in browser, comments a verdict, labels it `qc-passed` or `qc-failed`, and takes preprod down.
+- Labels: `qc-requested`, `qc-passed`, `qc-failed`, `on-preprod` (what preprod runs now), `review`, `review-ok`,
+  `review-changes`, `release-qc` (release QC issues).
 
 ## Deploys
-- **Preprod:** `make preprod-deploy ref=<tag|branch>` on the VPS (`ref=main`, `ref=agent/x`, `ref=v1.6.6`; never a sha). The
-  children float on their newest tags (`strelitzia=`/`wordle=`/`wishlists=` override). For browser QC of a release batch, use
-  `make preprod-deploy ref=<site-tag> pinned=1` and `make preprod-down` when testing ends. Release the tested batch with
-  `make prod-release v=<site-tag>` after the owner's approval.
-- **Agents may stage preprod** (owner's standing approval, 2026-12-07): while the owner has a QC loop open
-  (`agent-runner qc open`), the runner stages and tears down release batches on preprod by itself, and browser-QC agents
-  push fix plans here with `**Queue:** yes` (`[intake]` is on). This covers preprod only; prod stays the owner's.
+- **Preprod:** one shared stack, deployed only by `/preprod` and `/qc` (any branch or tag, several PRs through a `qc/<stamp>`
+  integration branch) and taken down by them when they finish. Underneath, `make preprod-deploy ref=<tag|branch>
+  [strelitzia=|wordle=|wishlists=<branch>]` on the VPS (never a sha); `pinned=1` with a site tag stages a release
+  batch with its production pins. Agents may deploy and take down preprod whenever the owner has started `/preprod` or
+  `/qc` (owner's standing approval). Prod stays the owner's.
+- **Release QC:** `make prod-release` deploys only a site tag whose pinned batch passed browser QC: `/qc release vX.Y.Z`
+  records the receipt with `make qc-approve v=<tag>` on the VPS.
 - **Prod:** only with the user's explicit go-ahead, every time. `make prod-release [v=X.Y.Z] [dry=1]` ships the newest tag
   with its `components.toml` pins (one preview, one y/N), health-checks, then promotes the engineerfamily release and each
   child release whose pin moved. Rollback: `make deploy-prod ref=<previous tag>` (children follow its pins; promotes nothing).
@@ -49,5 +57,16 @@ for each conf. CI runs the same on every PR.
 - When a plan task finishes: set its Status in the plan and the ROADMAP row. Git history and PRs are the changelog.
 
 ## Landing changes
+Base `main`. `direct` (a fast-forward push after validation) is for docs, plans, ROADMAP, tests and small reversible
+fixes: at most two substantive files and 25 changed lines (plan bookkeeping excluded) that the gate (`make gate`) passes
+as `low`. Auth, permissions, data, CI, deploys, release controls and agent tooling always go through a PR. A PR merges
+after `review-ok`, green CI and, if it asked for QC, `qc-passed`. A merge deploys nothing.
 
-Use the configured base branch. Push narrowly scoped docs, plans, and roadmap edits directly after validation with a normal fast-forward push. Use two substantive files and 25 changed lines as the ceiling, excluding plan bookkeeping. Changes to auth, permissions, data, CI, deploys, release controls, or runner behavior require a PR regardless of size. Once the installed release tooling supports direct code commits, small reversible runtime fixes can also go direct if they pass the same limits and risk gate. Merge reviewed PRs after independent review and green CI. Run any browser acceptance checks against the tagged release batch.
+## Review guidelines (read by the review Action and Codex review)
+- Report only P0 (breaks prod, a security hole, data loss, a secret in the diff) and P1 (a real bug, a broken rule above,
+  a missing migration or validation step). No style nits.
+- Check the diff against its plan (`agents/plans/<slug>.md`, linked in the PR): nothing outside **Files**, and each
+  task's Validate really proves it.
+- Flag: weakened or deleted tests or asserts; anything that touches prod targets, `/srv` or volumes; nginx changes
+  without the matching `nginx.{local,preprod,prod}.conf` changes; compose changes that `scripts/validate.sh` wouldn't catch.
+- Name browser checks code review can't settle, so `/qc` runs them.

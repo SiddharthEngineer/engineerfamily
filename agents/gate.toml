@@ -1,0 +1,39 @@
+# The risk gate's rules (scripts/agent/gate.py; `make gate plan=<path>`). Moved here from agents/runner.toml's [gate]
+# when agent-runner was retired. A plan that declares `**Risk:** low` still needs review if its diff touches a
+# high_risk path, changes more than code_line_budget lines outside doc_or_test, or weakens a test under tests_dir.
+base = "origin/main"           # the default --base
+code_line_budget = 250
+tests_dir = "tests/"
+
+high_risk = [
+    "services/nginx/*",
+    "docker-compose*.yml",
+    "Makefile",
+    "scripts/*",
+    "services/*/Dockerfile",
+    ".github/*",
+    "*htpasswd*",
+    ".env*",
+    "agents/gate.toml",
+    "agents/release.toml",
+    "agents/runner.toml",
+    "agents/settings/*",
+    ".claude/settings.json",
+]
+doc_or_test = ["*.md", "agents/*", ".claude/commands/*", "tests/*"]
+
+# One plan = one unattended run. Past runs: plans touching <=14 files took 19-73 turns; 22-49 files took 100-180 turns
+# and most of a 5-hour usage window. Over any of these, /plan splits the plan into smaller ones (`gate.py --plan`).
+[plan]
+file_budget = 12
+task_budget = 4
+byte_budget = 10_000
+
+# Lines in a diff of tests_dir that mean a test was weakened rather than added: [regex, reason].
+[weakening]
+patterns = [
+    ['^-\s*def test_', "removes a test function"],
+    ['^-\s*assert\b', "removes an assert"],
+    ['^\+.*pytest\.mark\.(skip|xfail)', "adds a skip/xfail marker"],
+    ['^\+.*pytest\.skip\(', "adds pytest.skip()"],
+]

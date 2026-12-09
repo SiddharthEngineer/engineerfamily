@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/prod-release.sh and scripts/prod-changes.sh against temp repos: three origins (engineerfamily tags pin
-# different Strelitzia and Wordle tags), "prod" checkouts at older tags, and logging stubs for gh, agent-runner, curl
-# and docker on PATH, and an engineerfamily-deploy stub ($DEPLOY). Never touches /srv, the real gh or the runner. One `ok` line per case; exits non-zero on the first failure.
+# different Strelitzia and Wordle tags), "prod" checkouts at older tags, and logging stubs for gh, scripts/agent, curl
+# and docker on PATH, and an engineerfamily-deploy stub ($DEPLOY). Never touches /srv, the real gh or the real versions.py. One `ok` line per case; exits non-zero on the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 src=$PWD
@@ -64,7 +64,7 @@ export STRELITZIA_PROD_DIR=$tmp/Strelitzia-prod WORDLE_PROD_DIR=$tmp/Wordle-prod
 # Stubs: each logs its call to $CALLS. FAKE_RELEASE is prod's full release; FAKE_SYNC_FAIL a repo whose sync exits 3;
 # FAKE_CURL_FAIL a URL part that never answers; FAKE_CI_RED makes the release-pins PR's checks fail. `gh pr merge`
 # really merges the PR's branch into $EF_ORIGIN's main, and `versions sync engineerfamily` tags an untagged release-pins
-# merge there with $FAKE_NEXT_TAG, as the runner would.
+# merge there with $FAKE_NEXT_TAG, as the real one would once push CI is green. FAKE_PUSH_CI_RED fails `gh run watch`.
 mkdir "$tmp/bin"
 cat >"$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -83,20 +83,32 @@ case "$1 $2" in
         git -C "$d/c" push -q origin main ":$branch"
         rm -rf "$d" ;;
     "pr view") git -C "$EF_ORIGIN" rev-parse main ;;
+    "run watch") [ -z "${FAKE_PUSH_CI_RED:-}" ] || exit 1 ;;
     "api "*|"label create") ;;
     *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
 esac
 EOF
-cat >"$tmp/bin/agent-runner" <<'EOF'
-#!/usr/bin/env bash
-echo "agent-runner $*" >>"$CALLS"
-[ "$1 $2" != "qc --verify-release" ] || exit "${FAKE_QC_RC:-0}"
-[ "$1 $2 $3" != "versions sync ${FAKE_SYNC_FAIL:-none}" ] || exit 3
-if [ "$*" = "versions sync engineerfamily" ] && git -C "$EF_ORIGIN" log -1 --format=%s main | grep -q '/release/pins-' \
-    && [ -z "$(git -C "$EF_ORIGIN" tag --points-at main)" ]; then
-    git -C "$EF_ORIGIN" tag -a "$FAKE_NEXT_TAG" -m "$FAKE_NEXT_TAG" main
-fi
+# scripts/agent/versions.py and qc_receipt.py ($EF_AGENT_DIR): one python stub, copied under both names, that logs its
+# call as `versions …` / `qc_receipt …`. FAKE_QC_RC is the exit code of `qc_receipt verify`.
+mkdir "$tmp/agent"
+cat >"$tmp/agent/versions.py" <<'EOF'
+import os, subprocess, sys
+name, args = os.path.basename(__file__)[:-3], sys.argv[1:]
+with open(os.environ["CALLS"], "a") as f:
+    f.write(" ".join([name, *args]) + "\n")
+if name == "qc_receipt" and args[:1] == ["verify"]:
+    sys.exit(int(os.environ.get("FAKE_QC_RC") or 0))
+if name == "versions" and args[:2] == ["sync", os.environ.get("FAKE_SYNC_FAIL") or "none"]:
+    sys.exit(3)
+if name == "versions" and args == ["sync", "engineerfamily"]:
+    git = ["git", "-C", os.environ["EF_ORIGIN"]]
+    subject = subprocess.run(git + ["log", "-1", "--format=%s", "main"], capture_output=True, text=True).stdout
+    tagged = subprocess.run(git + ["tag", "--points-at", "main"], capture_output=True, text=True).stdout.strip()
+    if "/release/pins-" in subject and not tagged:
+        tag = os.environ["FAKE_NEXT_TAG"]
+        subprocess.run(git + ["tag", "-a", tag, "-m", tag, "main"], check=True)
 EOF
+cp "$tmp/agent/versions.py" "$tmp/agent/qc_receipt.py"
 cat >"$tmp/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 echo "curl $*" >>"$CALLS"
@@ -120,7 +132,7 @@ echo "ef-deploy $*" >>"$CALLS"
 EOF
 chmod +x "$tmp/bin/"*
 export PATH=$tmp/bin:$PATH GH=$tmp/bin/gh DEPLOY=$tmp/bin/ef-deploy PROD_DIR=$tmp/ef-prod HEALTH_WAIT=0 PROD="docker compose -p engineerfamily-test"
-export CALLS=$tmp/calls.log EF_ORIGIN=$tmp/ef.git FAKE_NEXT_TAG=v1.3.0
+export CALLS=$tmp/calls.log EF_ORIGIN=$tmp/ef.git FAKE_NEXT_TAG=v1.3.0 EF_AGENT_DIR=$tmp/agent
 
 release() {  # release <answer> <args...>: run prod-release.sh with a fresh call log; output in $out, exit code in $rc
     : >"$CALLS"
@@ -215,6 +227,7 @@ expect g "target main" has "engineerfamily: v1.0.0 → main"
 expect g "lists the set" has "set strelitzia tag v1.2.0"
 expect g "lists the PR" has "pr create --repo SiddharthEngineer/engineerfamily --base main"
 expect g "lists browser QC" has "Stage <new tag> for browser QC"
+expect g "lists the push CI wait" has "run watch <the merge's push CI run> --exit-status"
 expect g "nothing made" [ "$(calls 'ef-deploy')$(calls 'versions promote')$(calls 'gh pr ')" = 000 ]
 expect g "no deployment step" lacks "scripts/deploy-prod.sh <new tag>"
 expect g "no branch" [ -z "$(git -C "$tmp/ef.git" branch --list 'release/*')" ]
@@ -248,11 +261,14 @@ expect j "one PR" [ "$(calls 'gh pr create')$(calls 'gh pr merge 99 --repo Siddh
 expect j "title and label" [ "$(calls 'gh pr create .*--label release-pins --title Release pins: strelitzia v1.2.0 ')" = 1 ]
 expect j "only the tag line" [ "$(git -C "$tmp/ef.git" diff main^1 main | grep -E '^[-+][^-+]')" = "$(printf -- '-tag = "v1.1.0"\n+tag = "v1.2.0"')" ]
 expect j "candidate only" [ "$(calls 'ef-deploy deploy')$(calls 'versions promote')" = 00 ]
+expect j "waits for the merge's push CI" [ "$(calls 'gh run list .*--commit .*--event push')$(calls 'gh run watch 42 ')" = 11 ]
+expect j "tags after push CI" [ "$(grep -e 'gh run watch' -e '^versions sync engineerfamily$' "$CALLS" | tail -n 1)" = "versions sync engineerfamily" ]
+expect j "candidate ready" has "Candidate v1.3.0 is ready for browser QC. After approval, run make prod-release v=v1.3.0."
 FAKE_QC_RC=1 release y v1.3.0
 expect j "unapproved candidate is blocked" [ "$rc" != 0 ]
 expect j "blocked before deploy" [ "$(calls 'ef-deploy deploy')" = 0 ]
 release y v1.3.0
-expect j "approval checked" [ "$(calls 'qc --verify-release v1.3.0')" = 1 ]
+expect j "approval checked" [ "$(calls 'qc_receipt verify v1.3.0')" = 1 ]
 expect j "deploy v1.3.0" deployed v1.3.0
 expect j "promotes" [ "$(calls 'versions promote engineerfamily v1.3.0')$(calls 'versions promote strelitzia v1.2.0')$(calls 'versions promote wordle v1.0.1')" = 111 ]
 expect j "summary" has "✓ v1.3.0 on prod: strelitzia v1.2.0, wordle v1.0.1"

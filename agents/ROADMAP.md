@@ -1,14 +1,14 @@
 # engineerfamily Roadmap
 
 The single tracker for planned work. Each row links to a plan in `agents/plans/`. Finished plans move to `agents/plans/done/`,
-and their history is in git and PRs. Workflow: see the PIV loop in `AGENTS.md`.
+and their history is in git and PRs. Workflow: see "Workflow" in `AGENTS.md`.
 
 Status: ⏳ queued · 🔄 in progress · 🟡 code done, user steps pending · ⏸ blocked · ✅ done (then archived)
 
 ## Active
 
-The earlier engineerfamily Parts of the shared-runner programme (ef-validate-ci, ef-agents-layout, ef-runner-config) are tracked
-in agent-runner's [ROADMAP](https://github.com/SiddharthEngineer/agent-runner/blob/main/agents/ROADMAP.md) (A5, A12, A13).
+The earlier engineerfamily Parts of the shared-runner programme (ef-validate-ci, ef-agents-layout, ef-runner-config) were tracked
+in agent-runner's [ROADMAP](https://github.com/SiddharthEngineer/agent-runner/blob/main/agents/ROADMAP.md) (A5, A12, A13); E19 retires the runner.
 New engineerfamily plans go here. E1 ([header-fit](plans/done/header-fit.md), #54) is on prod since v1.3.3 (2026-10-19) and archived.
 
 | ID | Initiative | Plan | Risk | Status | Depends on |
@@ -30,6 +30,7 @@ New engineerfamily plans go here. E1 ([header-fit](plans/done/header-fit.md), #5
 | E16 | Xmas Wishlists 1/2: `wishlists` service (xmas-gifts repo), DB init, make targets, pin on hold | [wishlists-1-service](plans/wishlists-1-service.md) | review | 🟡 2026-12-02: built, PR open; reinstall `scripts/vps/engineerfamily-deploy` on the VPS before the next deploy | xmas-gifts W10 |
 | E17 | Xmas Wishlists 2/2: nginx `/wishlists/`, header tab, go-live doc; left on preprod for review | [wishlists-2-route](plans/wishlists-2-route.md) | review | 🟡 2026-12-02: built, PR open; awaiting preprod review, then go-live (DEPLOY.md "Wishlists go-live") | E16 |
 | E18 | Nightly prod DB backups: dumps on the VPS (3 nights), nightly off-site copies in Cloudflare R2 (7 daily, 5 weekly, 3 monthly), restore drill and runbook | [db-backups](plans/db-backups.md) | review | 🟡 2026-12-08: merged (#111), R2 set up, first copy in R2; owner: install the timer after the next prod release (DEPLOY.md, **Backup timer**) | - |
+| E19 | Agent workflow without agent-runner: skills (`/plan` asks how it lands, `/implement`, `/ship`, `/preprod`, `/qc`, `/status`), GitHub labels as the queue, review as a GitHub Action, release tooling in `scripts/agent/` | (this PR) | review | 🔄 | - |
 
 ## Backlog
 - Dark mode for the engineerfamily pages and the site header (user, 2026-10-22: "future change"). Today the header is always light.
@@ -43,8 +44,10 @@ New engineerfamily plans go here. E1 ([header-fit](plans/done/header-fit.md), #5
 | M3 | After E11 merges: (1) add `[release]` with `tags = true` to `agents/runner.toml` and `"Bash(make prod-release:*)"`, `"Bash(agent-runner versions promote:*)"` to the deny list in `.claude/settings.json` (the agent's permission check refused both edits); (2) reinstall `scripts/vps/engineerfamily-deploy` as root (`scripts/vps/README.md`), so prod deploys write `version.json`; (3) agent-runner AM9, once: `agent-runner versions promote engineerfamily v1.3.3` (what prod runs), so the next runner tick tags main `v1.4.0` and opens the `v1.4` pre-release. From then on prod deploys are `make prod-release`. | ☐ |
 | M4 | Before E12 runs: Strelitzia and Wordle get releases. (1) Strelitzia: `[release]` with `tags = true` in `agents/runner.toml`, and `"Bash(make prod-release:*)"`, `"Bash(agent-runner versions promote:*)"` in `.claude/settings.json`'s deny list (agents can't edit either). (2) Wordle: a new `agents/runner.toml` (`[repo]` name `wordle`, `SiddharthEngineer/Wordle`, base `main`, merge `merge`; `[validate]` running pytest; `[gate]` with `Dockerfile`, `.github/*`, `agents/runner.toml`, `.claude/settings.json` high-risk; `[release]` `tags = true`), the same deny entries in a new `.claude/settings.json`, and `~/.config/agent-runner/repos/wordle.env` with `AGENT_REPO=$HOME/src/Wordle`; check with `agent-runner config check`. (3) Confirm prod still runs Strelitzia `bdca7b3` and Wordle `3a0ccf2` (`git -C /srv/<Repo>-prod rev-parse --short HEAD`), tag each `v1.0.0` there (annotated, pushed), then `agent-runner versions promote strelitzia v1.0.0` and `… wordle v1.0.0`. Check: `agent-runner versions status strelitzia` / `wordle` show `v1.0` as the newest full release. E12's `components.toml` starts at these tags. Done 2026-10-26 (user): Strelitzia#97 and Wordle#4 merged, both `v1.0` full releases on `v1.0.0` (prod's commits). | ☑ |
 | M5 | After E12 merges: reinstall `scripts/vps/engineerfamily-deploy` as root (`scripts/vps/README.md`), so prod deploys check out the pins (check: the next prod deploy's output, now `make deploy-prod`/`prod-release` on the VPS, shows `→ strelitzia at <tag>` and `→ wordle at <tag>`). Until then prod deploys build whatever `/srv/<Repo>-prod` holds, and E13's `prod-release` would ship pins it doesn't deploy: don't run it before this. | ☐ |
+| M6 | After E19 merges: (1) add the `CLAUDE_CODE_OAUTH_TOKEN` repo secret (`claude setup-token`); (2) on the VPS, remove the `agent-runner run` line from `crontab -e` (do this before merging: the runner reads `agents/runner.toml`, which E19 deletes) and `git -C ~/src/engineerfamily pull`; (3) remove the user-level `engineerfamily-browser-qc` and `start-agent-runner` skills from `~/.claude/skills` on each machine; (4) archive SiddharthEngineer/agent-runner once the child repos stop referencing it. | ☐ |
 
 ## Decisions (current)
+- 2026-12-09 (user): no always-on orchestrator. Agents are skills in this repo, started by the owner on any machine; GitHub PRs and labels are the queue; review runs as a GitHub Action; `/qc` deploys the `qc-requested` PRs to preprod, tests them in the desktop app's browser and takes preprod down. Per-PR preview stacks rejected as too complex (E19).
 - 2026-10-28 (user): prod pinned in Git, preprod floating; every preprod deploy requires a tag or a branch (E15, agent-runner A33). Pin PRs after each child merge stop.
 - 2026-10-22 (user): every PR merge gets a patch tag and updates the `vX.Y` pre-release; a prod deploy promotes it and the next merge starts `vX.(Y+1)`. Header shows prod `vX.Y`, preprod `vX.Y.Z` or the PR branch, linking to GitHub. Release branches and `-preprod` tags retired; start at v1.4 (E11, agent-runner A20/A21).
 - 2026-10-21 (user): engineerfamily owns site access: a Users page with per-page grants (Site, Strelitzia + cap, Bracket Analyzer, …), admins, and an Everyone row (prod: Site; preprod: nothing). Postgres DB; seed emails only in `/srv` `.env`; existing Strelitzia users re-invited by hand (E8-E10, Strelitzia R47).

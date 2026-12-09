@@ -1,0 +1,36 @@
+# The repos scripts/agent/versions.py tags and releases (vX.Y.Z tags, one vX.Y GitHub release per minor), and where
+# their clones are. Moved here from agent-runner's ~/.config/agent-runner/repos/<repo>.env and each repo's
+# agents/runner.toml [release] when agent-runner was retired.
+#
+#   clone   the local clone versions.py fetches and tags from; `~` is $HOME. Env EF_CLONE_<REPO> overrides it
+#           (<REPO> upper-cased, `-` as `_`: EF_CLONE_ENGINEERFAMILY, EF_CLONE_STRELITZIA, EF_CLONE_WORDLE,
+#           EF_CLONE_XMAS_GIFTS).
+#   tags    false turns sync off for the repo (exit 4), as a runner.toml without [release] did.
+
+[repos.engineerfamily]
+github = "SiddharthEngineer/engineerfamily"
+base = "main"
+merge = "merge"
+clone = "~/src/engineerfamily"
+tags = true
+
+[repos.strelitzia]
+github = "SiddharthEngineer/Strelitzia"
+base = "trunk"
+merge = "rebase"
+clone = "~/src/Strelitzia"
+tags = true
+
+[repos.wordle]
+github = "SiddharthEngineer/Wordle"
+base = "main"
+merge = "merge"
+clone = "~/src/Wordle"
+tags = true
+
+[repos.xmas-gifts]
+github = "SiddharthEngineer/xmas-gifts"
+base = "main"
+merge = "merge"
+clone = "~/src/xmas-gifts"
+tags = true

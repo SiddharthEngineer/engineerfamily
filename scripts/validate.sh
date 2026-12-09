@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One validation gate for humans, agents and CI. Run from anywhere; it works on the checkout it lives in.
 #
-#   scripts/validate.sh [--offline]   # bash -n on the shell scripts, components.toml, the preprod, prod-release, backup and R2 tests, compose config for each env,
-#                                     # nginx -t for each conf; --offline skips checking the pinned tags exist on GitHub
+#   scripts/validate.sh [--offline]   # bash -n on the shell scripts, components.toml, the preprod, prod-release, backup, R2 and tests/agent tests, compose config for each env,
+#                                     # nginx -t for each conf, .agents/skills mirrors .claude/skills; --offline skips checking the pinned tags exist on GitHub
 #
 # Prints one PASS/FAIL line per step and exits non-zero on the first failure. Uses .env.template, not the
 # server-only /srv .env files, so CI and agent worktrees can run it without secrets. Needs Docker (Compose v2).
@@ -49,6 +49,21 @@ step "preprod test" bash tests/preprod-test.sh
 step "prod-release test" bash tests/prod-release-test.sh
 step "backup test" bash tests/backup-test.sh
 step "r2 test" python3 tests/r2_test.py
+# tests/agent (scripts/agent: gate, versions, qc_receipt): pytest if python3 has it, else through uv, else plain unittest
+# (the tests are unittest classes, so both runners take them).
+if python3 -c 'import pytest' >/dev/null 2>&1; then
+    step "agent tests" python3 -m pytest -q tests/agent
+elif command -v uv >/dev/null 2>&1; then
+    step "agent tests" uv run -q --no-project --python '>=3.11' --with pytest pytest -q tests/agent
+else
+    step "agent tests" python3 -m unittest discover -s tests/agent -p 'test_*.py'
+fi
+
+# Codex reads .agents/skills; it must be an exact copy of .claude/skills.
+if [ -d .claude/skills ]; then
+    step "skills mirror" bash -c 'diff -r .claude/skills .agents/skills \
+        || { echo ".agents/skills differs from .claude/skills: run scripts/sync-skills.sh"; exit 1; }'
+fi
 
 for env in local preprod prod; do
     step "compose $env" docker compose --env-file .env.template -f docker-compose.base.yml -f "docker-compose.$env.yml" config -q
