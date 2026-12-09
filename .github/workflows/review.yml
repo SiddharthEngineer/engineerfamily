@@ -1,0 +1,61 @@
+# Code review on GitHub, so it needs no machine and nobody has to remember to start it.
+# Runs when a PR opens or leaves draft, and again whenever the `review` label is added (to re-review after fixes).
+# The verdict is a label: review-ok or review-changes (scripts/agent/status.sh and /ship read it), plus inline comments.
+# Needs the CLAUDE_CODE_OAUTH_TOKEN repo secret (`claude setup-token` on any machine signed in to the Claude account).
+name: Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, labeled]
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Own PRs only (a public repo: fork PRs get no secrets), never drafts, and for `labeled` only the `review` label.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      (github.event.action != 'labeled' || github.event.label.name == 'review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Clear the previous verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --remove-label review --remove-label review-ok --remove-label review-changes || true
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          track_progress: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request. Read AGENTS.md first, especially "Review guidelines" and "Rules". If the PR body
+            links a plan in agents/plans/, read it and check the diff does what its tasks say and nothing outside its
+            **Files** lines. For a plan, also run
+            `python3 scripts/agent/gate.py <plan> --base origin/main` and report its risk verdict.
+
+            Report only findings that matter (P0: breaks prod, security, data loss; P1: a real bug or a broken rule in
+            AGENTS.md). Put each one as an inline comment on the line. Skip style nits. Then post one summary comment:
+            the verdict, the findings as a list, and any browser checks code review can't settle (for /qc).
+
+            Finally set the verdict label: `gh pr edit <n> --add-label review-ok` if there are no P0/P1 findings,
+            otherwise `gh pr edit <n> --add-label review-changes`.
+          claude_args: >-
+            --model claude-opus-5-5
+            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(python3 scripts/agent/gate.py:*),mcp__github_inline_comment__create_inline_comment"

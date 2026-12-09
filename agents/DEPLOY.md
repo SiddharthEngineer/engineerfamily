@@ -6,16 +6,17 @@ Before a prod deploy, `make prod-changes` shows what will ship.
 
 ### Versions and releases
 
-Since E11 (2026-10-23) versions come from the runner (agent-runner `versions`, on through `[release]` in
-`agents/runner.toml`), not from hand-made tags:
+Versions come from `scripts/agent/versions.py` (repos and clones in `agents/release.toml`), not from hand-made tags.
+Until 2026-12 the agent-runner cron tagged every merge; now nothing runs on a timer, so tags are made when a release is
+prepared (`make prod-release` step 1 syncs all four repos; `make release-status` shows where each stands):
 
-1. **Every PR merged to `main` gets the next patch tag**, `v1.4.2` → `v1.4.3`, and the GitHub pre-release `v1.4` moves
-   to it, its notes listing every patch and PR in the minor.
+1. **A sync tags everything merged since the last tag as the next patch**, `v1.4.2` → `v1.4.3`, and the GitHub
+   pre-release `v1.4` moves to it, its notes listing every patch and PR in the minor.
 2. **`make prod-release` deploys a tag and promotes its release** (below): `v1.4` becomes a full, Latest release.
 3. **The next merge starts the next minor**: `v1.5.0` and a new `v1.5` pre-release. Major bumps stay by hand
-   (`agent-runner versions promote … --next-major`).
+   (`python3 scripts/agent/versions.py promote … --next-major`).
 
-Plan or doc commits pushed straight to `main` do not trigger a tag on their own. Deployable direct commits can trigger a tag after push CI passes. The old `v*-preprod` tags and `release-v*` branches stay as
+Plan or doc commits pushed straight to `main` do not trigger a tag on their own. Deployable direct commits are tagged by the next sync once their push CI passed. The old `v*-preprod` tags and `release-v*` branches stay as
 history; nothing creates them any more.
 
 `prod` is the deployment state branch: it points to what prod runs, and `scripts/deploy-prod.sh` moves it. The `preprod`
@@ -90,12 +91,14 @@ Use the site tag for the merged pins PR. Review the release contents with `make 
 Use a candidate at or after the first buildable Wishlists pin (`v0.2.11` in the site manifest). Earlier site
 tags can pin the legacy Streamlit tag without a Dockerfile. The Wishlists production profile remains opt-in.
 
-On the VPS, run `make preprod-deploy ref=<site-tag> pinned=1` when the batch is ready for browser QC. This checks out
+Run `/qc release <site-tag>` from the desktop app on the PC or laptop. Underneath, it runs
+`make preprod-deploy ref=<site-tag> pinned=1` on the VPS. This checks out
 the production pins from that site tag and rejects component overrides. Record the site tag and the component tags from
 the deploy output with the QC results. Rebuild and validate the new candidate if the batch changes. Run
 `make preprod-down` when active testing ends. This preserves the preprod database volumes.
 
-When QC passes, the owner can release the same batch from the VPS with `make prod-release v=<site-tag>`. Preview it
+When QC passes, `/qc` records the receipt on the VPS with `make qc-approve v=<site-tag> report=<issue url>`
+(`scripts/agent/qc_receipt.py`: the commits preprod actually ran, in `~/.local/state/engineerfamily/qc/`). Then the owner can release the same batch from the VPS with `make prod-release v=<site-tag>`. Preview it
 with `make prod-release v=<site-tag> dry=1`. The unversioned release command can select newer changes.
 
 #### Prod Deploy
@@ -111,7 +114,7 @@ make prod-release            # the children's newest tags via a release-pins PR,
 One engineerfamily tag is the site's version: its `components.toml` pins say which Strelitzia and Wordle it runs, and one
 prod deploy (`scripts/deploy-prod.sh`) builds them all. `make prod-release` (`scripts/prod-release.sh`):
 
-1. `agent-runner versions sync` for engineerfamily, strelitzia and wordle (tags any merge not tagged yet). Exit 3 (waiting
+1. `scripts/agent/versions.py sync` for engineerfamily, strelitzia, wordle and xmas-gifts (tags any merge not tagged yet). Exit 3 (waiting
    for a promote) or 4 (not set up for releases) stops it, with a pointer to ROADMAP M4.
 2. Picks what ships. With no `v=`: each child without `hold` whose newest tag is newer than main's pin moves to that tag,
    and the target is main; if none moves, the newest engineerfamily tag. With `v=`: that tag and its pins as tagged (no
@@ -124,14 +127,14 @@ prod deploy (`scripts/deploy-prod.sh`) builds them all. `make prod-release` (`sc
 3b. When pins move, after the `y`: a `release/pins-<UTC time>` branch from `origin/main` (in a temporary worktree, so the
    dev clone isn't touched) with `components.py set` per move, one "Release pins: strelitzia vA, wordle vB" PR (label
    `release-pins`, made by your `gh` login), `gh pr checks --watch`, `gh pr merge --merge --delete-branch`, then
-   `agent-runner versions sync engineerfamily` tags the merge and that tag ships. Red CI or a failed merge stops here,
+   `versions.py sync engineerfamily` tags the merge once its CI is green, and it stops: QC that candidate, then ship it with `v=`. Red CI or a failed merge stops here,
    naming the PR; nothing is deployed or promoted.
 4. `scripts/deploy-prod.sh <tag>` on the VPS (below, **How a prod deploy works**). A failed deploy promotes nothing and
    prints `make deploy-prod ref=<prod's tag>`.
 5. Health checks, 6 tries 10 s apart: `https://engineerfamily.net/healthz` → 200; Strelitzia's
    `/strelitzia/dashboard/api/health` inside its container (the dashboard is behind the Site gate); `/strelitzia/privacy`
    → 200; `/wordle/api/health` and `/wishlists/api/health` → `"ok": true`. A failure promotes nothing and prints `make deploy-prod ref=<prod's tag>`.
-6. Only then `agent-runner versions promote engineerfamily <tag>` (unless prod already ran it), and `versions promote
+6. Only then `versions.py promote engineerfamily <tag>` (unless prod already ran it), and `versions promote
    <child> <pin>` for each child whose pin moved, so no Latest release names a version that isn't on prod. A failed
    promote prints the ones still to run. It ends with `✓ <tag> on prod: strelitzia <pin>, wordle <pin>`.
 
@@ -281,4 +284,4 @@ Strelitzia with `make strelitzia-deploy`, and for the Wordle solver with `make w
 
 ### Production approval
 
-Run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, use the browser QC loop to stage that tag with its pins. After the loop records approval, run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.
+Run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, run `/qc release <tag>` to stage and test that tag with its pins. After it records approval (`make qc-approve`), run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.
