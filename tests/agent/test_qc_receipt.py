@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import hashlib
 import json
 import os
 from unittest import mock
@@ -56,7 +57,8 @@ class Receipt(GitTestCase):
             sha = args[2].rsplit("/", 1)[1]
             self.assertTrue(args[2].startswith("repos/SiddharthEngineer/engineerfamily/statuses/"))
             fields = dict(a.split("=", 1) for a in args[4::2])
-            self.statuses.setdefault(sha, []).insert(0, {**fields, "created_at": "2026-12-16T00:00:00Z"})
+            self.statuses.setdefault(sha, []).insert(0, {**fields, "created_at": "2026-12-16T00:00:00Z",
+                                                         "creator": {"login": "SiddharthEngineer"}})
             return "{}"
         # --paginate <url> --jq '.[] | select(.context == "qc/release") | tojson': every page, one JSON per line.
         self.assertEqual((args[0], args[2]), ("--paginate", "--jq"))
@@ -103,9 +105,10 @@ class Receipt(GitTestCase):
         st = self.status("v2.1.0")
         self.assertEqual((st["context"], st["state"], st["target_url"]), ("qc/release", "success",
                                                                           "https://example.invalid/report"))
-        pins = " ".join(f"{n} {self.sha(r, 'v1.1.0')[:10]}" for n, r in sorted(
-            {"strelitzia": "Strelitzia", "wordle": "Wordle", "xmas-gifts": "xmas-gifts"}.items()))
-        self.assertEqual(st["description"], f"Browser QC passed: {pins}")
+        batch = {"engineerfamily": self.sha("engineerfamily", "v2.1.0"),
+                 **{n.lower(): self.sha(n, "v1.1.0") for n in ("Strelitzia", "Wordle", "xmas-gifts")}}
+        digest = hashlib.sha256(json.dumps(batch, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(st["description"], f"Browser QC passed; batch sha256 {digest}")
         self.assertLessEqual(len(st["description"]), 140)
         code, out = self.cli("verify", "v2.1.0")
         self.assertEqual(code, 0, out)
@@ -146,11 +149,43 @@ class Receipt(GitTestCase):
         self.assertEqual(code, 1)
         self.assertIn("do not match v2.1.0", out)
 
+    def approved(self) -> dict:
+        self.stage("v2.1.0", "v1.1.0")
+        self.assertEqual(self.cli("approve", "v2.1.0")[0], 0)
+        return self.status("v2.1.0")
+
+    def test_only_an_approver_counts(self):
+        st = self.approved()
+        st["creator"] = {"login": "someone-else"}  # a valid-looking approval from another identity
+        code, out = self.cli("verify", "v2.1.0")
+        self.assertEqual(code, 1)
+        self.assertIn("no browser QC approval", out)
+        with mock.patch.dict(os.environ, {"EF_QC_APPROVERS": "SiddharthEngineer, someone-else"}):
+            self.assertEqual(self.cli("verify", "v2.1.0")[0], 0)
+
+    def test_untrusted_newer_status_is_ignored(self):
+        self.approved()
+        sha = self.sha("engineerfamily", "v2.1.0")
+        self.statuses[sha].insert(0, {"context": "qc/release", "state": "failure", "description": "x",
+                                      "creator": {"login": "someone-else"}})
+        self.assertEqual(self.cli("verify", "v2.1.0")[0], 0)
+
+    def test_hash_must_match_exactly(self):
+        st = self.approved()
+        full = st["description"]
+        for bad in (full[:-1], full[:-20], full[:-1] + ("0" if full[-1] != "0" else "1")):
+            with self.subTest(bad=bad[-8:]):
+                st["description"] = bad
+                code, out = self.cli("verify", "v2.1.0")
+                self.assertEqual(code, 1)
+                self.assertIn("do not match v2.1.0", out)
+
     def test_newest_status_wins(self):
         self.stage("v2.1.0", "v1.1.0")
         self.assertEqual(self.cli("approve", "v2.1.0")[0], 0)
         sha = self.sha("engineerfamily", "v2.1.0")
-        self.statuses[sha].insert(0, {"context": "qc/release", "state": "failure", "description": "revoked"})
+        self.statuses[sha].insert(0, {"context": "qc/release", "state": "failure", "description": "revoked",
+                                      "creator": {"login": "SiddharthEngineer"}})
         self.assertEqual(self.cli("verify", "v2.1.0")[0], 1)
 
     def test_bad_tag_is_refused(self):

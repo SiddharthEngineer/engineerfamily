@@ -86,9 +86,13 @@ def thresholds() -> dict[str, float]:
 
 
 def log(entry: dict) -> None:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    with (STATE_DIR / "health.log").open("a") as f:
-        f.write(json.dumps({"time": now().strftime("%Y-%m-%dT%H:%M:%SZ"), **entry}) + "\n")
+    """Best effort: a full disk must not stop the tick that reports it."""
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with (STATE_DIR / "health.log").open("a") as f:
+            f.write(json.dumps({"time": now().strftime("%Y-%m-%dT%H:%M:%SZ"), **entry}) + "\n")
+    except OSError:
+        pass
 
 
 def load_state() -> dict:
@@ -492,8 +496,13 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
 
 
 def details_for(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict) -> str:
-    """The extra section for a new problem's issue: where Codex's private report is, then the plain listing."""
-    saved = diagnose(found, m, cleaned, state)
+    """The extra section for a new problem's issue: where Codex's private report is, then the plain listing. The
+    diagnosis is best effort: on a full disk it can't even save its report, and the issue must still open."""
+    try:
+        saved = diagnose(found, m, cleaned, state)
+    except Exception as exc:  # noqa: BLE001 - never let the diagnosis stop the alert
+        log({"rule": "diagnosis-failed", "error": f"{type(exc).__name__}: {exc}"[:300]})
+        saved = None
     note = ""
     if saved:
         note = (f"**Codex looked into it** (full access: it may have run safe cleanup). Its report stays on the VPS, "

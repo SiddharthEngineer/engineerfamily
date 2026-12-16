@@ -152,6 +152,14 @@ class Tick(unittest.TestCase):
         self.assertIn("du listing", body)
         self.assertNotIn("Codex", body)
 
+    def test_failed_diagnosis_still_opens_the_issue(self) -> None:
+        def full_disk(*a, **k):
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(health, "diagnose", full_disk):
+            state = self.run_tick(metrics(disk_pct=95))
+        self.assertIn("disk", state["open"])
+        self.assertIn("du listing", self.body_of_new_issue())
+
     def test_tick_waits_for_a_diagnosis(self) -> None:
         held = health.locked()
         self.assertIsNotNone(held)

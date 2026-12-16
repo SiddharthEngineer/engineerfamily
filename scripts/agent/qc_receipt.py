@@ -10,7 +10,7 @@ Usage:
 The record is a GitHub commit status, context `qc/release`, on the commit engineerfamily <tag> names. That commit fixes
 components.toml, so a status on it can only ever describe <tag> and its pins; it survives losing the VPS, and GitHub
 shows it next to the tag. The newest `qc/release` status wins:
-  success  "Browser QC passed: strelitzia <sha10> wordle <sha10> xmas-gifts <sha10>", linking the QC report;
+  success  "Browser QC passed; batch sha256 <hex>", linking the QC report: the hash of every repo's full commit;
   failure  "No browser QC: shipped with qc=skip" (never written over an approval).
 
 approve checks that the preprod site checkout's HEAD is <tag>'s commit on origin and that every child checkout is at
@@ -20,7 +20,8 @@ STRELITZIA_PREPROD_DIR, WORDLE_PREPROD_DIR and XMAS_PREPROD_DIR.
 
 verify reads <tag>'s components.toml from the engineerfamily clone (agents/release.toml; EF_CLONE_ENGINEERFAMILY
 overrides), resolves <tag> and each pin on its origin, and requires the newest `qc/release` status on <tag>'s commit to
-be an approval whose child commits match those pins (so a child tag moved after QC is refused). EF_SITE_REPO overrides
+be an approval whose batch hash equals theirs exactly (so a child tag moved after QC is refused). Only statuses
+posted by EF_QC_APPROVERS (comma-separated logins; default SiddharthEngineer, the VPS gh token's account) count. EF_SITE_REPO overrides
 the repository (default SiddharthEngineer/engineerfamily). Needs `gh` with commit-status access. Exit codes: 0 ok,
 1 refused or failed, 2 usage. Standard library only.
 """
@@ -28,6 +29,7 @@ the repository (default SiddharthEngineer/engineerfamily). Needs `gh` with commi
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -42,7 +44,7 @@ import versions  # noqa: E402
 TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 # checkout name -> the Makefile variable that overrides /srv/<name>-preprod
 CONTEXT = "qc/release"
-PASSED = "Browser QC passed:"
+PASSED = "Browser QC passed; batch sha256 "
 SKIPPED = "No browser QC: shipped with qc=skip"
 CHECKOUTS = {"engineerfamily": "PREPROD_DIR", "Strelitzia": "STRELITZIA_PREPROD_DIR",
              "Wordle": "WORDLE_PREPROD_DIR", "xmas-gifts": "XMAS_PREPROD_DIR"}
@@ -68,12 +70,17 @@ def gh_api(*args: str) -> str:
 
 
 def latest_status(sha: str) -> dict | None:
-    """The newest `qc/release` status on <sha>, or None. GitHub lists statuses newest first across every context, so
-    page through all of them (CI and other contexts can push an approval past the first page)."""
+    """The newest `qc/release` status on <sha> posted by an approver, or None. Anyone else with status access (a token,
+    an app) is ignored. GitHub lists statuses newest first across every context, so page through all of them (CI and
+    other contexts can push an approval past the first page)."""
     out = gh_api("--paginate", f"repos/{repo()}/commits/{sha}/statuses?per_page=100",
                  "--jq", f'.[] | select(.context == "{CONTEXT}") | tojson')
-    first = next((line for line in out.splitlines() if line.strip()), None)
-    return json.loads(first) if first else None
+    trusted = approvers()
+    for line in out.splitlines():
+        st = json.loads(line) if line.strip() else {}
+        if ((st.get("creator") or {}).get("login") or "").lower() in trusted:
+            return st
+    return None
 
 
 def post_status(sha: str, state: str, description: str, url: str | None = None) -> None:
@@ -81,14 +88,14 @@ def post_status(sha: str, state: str, description: str, url: str | None = None) 
     gh_api("-X", "POST", f"repos/{repo()}/statuses/{sha}", *[a for k, v in fields.items() for a in ("-f", f"{k}={v}")])
 
 
-def pins_text(expected: dict[str, str]) -> str:
-    """Each child and its commit (10 hex), e.g. "strelitzia 0a1b2c3d4e wordle …": it fits a status, short enough for a status (140 chars)."""
-    return " ".join(f"{name} {sha[:10]}" for name, sha in sorted(expected.items()) if name != "engineerfamily")
+def batch_digest(expected: dict[str, str]) -> str:
+    """sha256 of the whole batch: every repo name (lowercase) and its full commit, in a canonical JSON form."""
+    return hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def pins_of(description: str) -> dict[str, str]:
-    words = description.removeprefix(PASSED).split()
-    return dict(zip(words[::2], words[1::2]))
+def approvers() -> set[str]:
+    """GitHub logins whose `qc/release` statuses count (EF_QC_APPROVERS, comma-separated; default the owner)."""
+    return {a.strip().lower() for a in (os.environ.get("EF_QC_APPROVERS") or "SiddharthEngineer").split(",") if a.strip()}
 
 
 def site_clone() -> Path:
@@ -158,7 +165,7 @@ def approve(tag: str, report: str | None) -> int:
              for name, sha in expected.items() if tested.get(name) != sha]
     if wrong:
         raise Fail(f"preprod is not {tag}'s pinned batch ({'; '.join(wrong)}): redeploy with pinned=1 and test again")
-    post_status(expected["engineerfamily"], "success", f"{PASSED} {pins_text(expected)}", report)
+    post_status(expected["engineerfamily"], "success", f"{PASSED}{batch_digest(expected)}", report)
     print(f"approved {tag}: {CONTEXT} status on {repo()}@{expected['engineerfamily'][:12]}")
     for name, sha in commits.items():
         print(f"  {name} {sha[:12]}")
@@ -193,8 +200,7 @@ def verify(tag: str) -> int:
     if not st or st["state"] != "success" or not (st.get("description") or "").startswith(PASSED):
         why = " (it shipped with qc=skip)" if st and st.get("description") == SKIPPED else ""
         raise Fail(f"no browser QC approval for {tag}{why}")
-    tested, children = pins_of(st["description"]), {n: s for n, s in expected.items() if n != "engineerfamily"}
-    if set(tested) != set(children) or any(not children[n].startswith(tested[n]) for n in children):
+    if st["description"] != f"{PASSED}{batch_digest(expected)}":
         raise Fail(f"approved browser QC commits do not match {tag} and its pins")
     print(f"{tag}: browser QC approval matches ({st.get('target_url') or 'no report link'}, {st.get('created_at', '?')})")
     return 0
