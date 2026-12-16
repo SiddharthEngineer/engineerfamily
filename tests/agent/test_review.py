@@ -1,0 +1,268 @@
+"""scripts/agent/review.py: who reviews (labels, the PR body line), JSON validation, the overall verdict, and that a
+failed or invalid review never produces review-ok. subprocess and gh are mocked: no real agent or GitHub call."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import helpers  # noqa: F401 - puts scripts/agent on sys.path
+
+import review  # noqa: E402
+
+GOOD = {"verdict": "ok", "summary": "Looks right.", "findings": [], "browser_checks": []}
+BAD = {"verdict": "changes", "summary": "One bug.",
+       "findings": [{"path": "a.py", "line": 3, "severity": "P1", "body": "off by one"}], "browser_checks": ["x"]}
+
+
+def done(stdout: str = "", stderr: str = "", code: int = 0) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class Request(unittest.TestCase):
+    def test_labels(self) -> None:
+        self.assertEqual(review.requested_agents("review", ""), ("claude", "codex"))
+        self.assertEqual(review.requested_agents("review-claude", "Reviewers: codex"), ("claude",))
+        self.assertEqual(review.requested_agents("review-codex", ""), ("codex",))
+
+    def test_body_line(self) -> None:
+        self.assertEqual(review.requested_agents(None, "Summary\n\nReviewers: codex\n"), ("codex",))
+        self.assertEqual(review.requested_agents(None, "**Reviewers:** claude"), ("claude",))
+        self.assertEqual(review.requested_agents(None, "- reviewers: Both"), ("claude", "codex"))
+        self.assertEqual(review.requested_agents(None, "Reviewers: claude, codex"), ("claude", "codex"))
+
+    def test_default_and_unknown_mean_both(self) -> None:
+        self.assertEqual(review.requested_agents(None, "no line here"), ("claude", "codex"))
+        self.assertEqual(review.requested_agents(None, ""), ("claude", "codex"))
+        self.assertEqual(review.requested_agents(None, "Reviewers: gemini"), ("claude", "codex"))
+        self.assertEqual(review.requested_agents("qc-passed", "Reviewers: codex"), ("codex",))
+
+    def test_agents_flag(self) -> None:
+        self.assertEqual(review.requested_agents(None, "Reviewers: codex", "claude"), ("claude",))
+        with self.assertRaises(SystemExit):
+            review.requested_agents(None, "", "gpt")
+
+
+class Validate(unittest.TestCase):
+    def test_good(self) -> None:
+        self.assertEqual(review.validate(dict(GOOD)), GOOD)
+        self.assertEqual(review.validate(json.loads(json.dumps(BAD))), BAD)
+
+    def test_bad(self) -> None:
+        cases = [
+            [],
+            {k: v for k, v in GOOD.items() if k != "verdict"},
+            {**GOOD, "verdict": "approve"},
+            {**GOOD, "summary": " "},
+            {**GOOD, "findings": "none"},
+            {**BAD, "verdict": "ok"},
+            {**GOOD, "verdict": "changes"},
+            {**BAD, "findings": [{**BAD["findings"][0], "severity": "P2"}]},
+            {**BAD, "findings": [{**BAD["findings"][0], "line": "3"}]},
+            {**BAD, "findings": [{**BAD["findings"][0], "line": True}]},
+            {**BAD, "findings": [{**BAD["findings"][0], "line": 0}]},
+            {**BAD, "findings": [{**BAD["findings"][0], "path": ""}]},
+            {**BAD, "findings": [{"path": "a", "line": 1, "severity": "P0"}]},
+            {**GOOD, "browser_checks": [1]},
+        ]
+        for c in cases:
+            with self.subTest(c=c), self.assertRaises(review.ReviewError):
+                review.validate(c)
+
+    def test_extract_json(self) -> None:
+        self.assertEqual(review.extract_json(json.dumps(GOOD)), GOOD)
+        self.assertEqual(review.extract_json("Here:\n```json\n" + json.dumps(GOOD) + "\n```"), GOOD)
+        self.assertEqual(review.extract_json("verdict follows " + json.dumps(GOOD) + " done"), GOOD)
+        for text in ("", "   ", "all good!", "{not json}"):
+            with self.subTest(text=text), self.assertRaises(review.ReviewError):
+                review.extract_json(text)
+
+
+class Overall(unittest.TestCase):
+    both = ("claude", "codex")
+
+    def test_ok_needs_every_requested_agent(self) -> None:
+        self.assertEqual(review.overall({"claude-ok", "codex-ok"}, self.both, set()), "review-ok")
+        self.assertIsNone(review.overall({"claude-ok"}, self.both, set()))
+        self.assertEqual(review.overall({"claude-ok"}, ("claude",), set()), "review-ok")
+
+    def test_any_changes_wins(self) -> None:
+        self.assertEqual(review.overall({"claude-ok", "codex-changes"}, self.both, set()), "review-changes")
+        # A Claude-only re-run that passes doesn't hide Codex's earlier changes.
+        self.assertEqual(review.overall({"claude-ok", "codex-changes"}, ("claude",), set()), "review-changes")
+
+    def test_failure_never_ok(self) -> None:
+        self.assertIsNone(review.overall({"claude-ok", "codex-ok"}, self.both, {"codex"}))
+        self.assertEqual(review.overall({"claude-changes"}, self.both, {"codex"}), "review-changes")
+        self.assertIsNone(review.overall(set(), (), set()))
+
+
+class Agents(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_env_has_no_github_token(self) -> None:
+        base = {"HOME": str(self.tmp), "PATH": "/usr/bin", "GH_TOKEN": "ghs_x", "GITHUB_TOKEN": "ghs_y",
+                "ACTIONS_RUNTIME_TOKEN": "z", "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-abc"}
+        with mock.patch.object(review, "ENV_FILE", self.tmp / "missing"):
+            claude, codex = review.agent_env("claude", base), review.agent_env("codex", base)
+        for env in (claude, codex):
+            self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN"} & set(env))
+        self.assertEqual(claude["CLAUDE_CODE_OAUTH_TOKEN"], "sk-ant-oat-abc")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", codex)
+
+    @unittest.skipIf(os.name == "nt", "POSIX file modes")
+    def test_env_file_must_be_private(self) -> None:
+        f = self.tmp / "env"
+        f.write_text("CLAUDE_CODE_OAUTH_TOKEN=tok\n")
+        f.chmod(0o644)
+        with self.assertRaises(SystemExit):
+            review.load_env_file(f)
+        f.chmod(0o600)
+        self.assertEqual(review.load_env_file(f), {"CLAUDE_CODE_OAUTH_TOKEN": "tok"})
+
+    def test_claude_structured_output(self) -> None:
+        out = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "",
+                          "structured_output": BAD})
+        with mock.patch.object(review.subprocess, "run", return_value=done(out)) as run:
+            self.assertEqual(review.run_claude("p", self.tmp, {}, []), BAD)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[:4], ["claude", "-p", "--model", "claude-opus-5-5"])
+        allowed = cmd[cmd.index("--allowedTools") + 1]
+        self.assertNotIn("gh ", allowed)
+        self.assertNotIn("Edit", allowed)
+
+    def test_claude_failures(self) -> None:
+        cases = [
+            done(json.dumps({"type": "result", "is_error": True, "result": "Not logged in"}), code=1),
+            done(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "LGTM!"})),
+            done("", "boom", 1),
+        ]
+        for c in cases:
+            with self.subTest(c=c), mock.patch.object(review.subprocess, "run", return_value=c), \
+                    self.assertRaises(review.ReviewError):
+                review.run_claude("p", self.tmp, {}, [])
+        with mock.patch.object(review.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 1)), \
+                self.assertRaisesRegex(review.ReviewError, "timed out"):
+            review.run_claude("p", self.tmp, {}, [])
+
+    def test_codex(self) -> None:
+        def fake(cmd, **kw):
+            Path(cmd[cmd.index("-o") + 1]).write_text(json.dumps(GOOD))
+            self.assertIn("read-only", cmd)
+            return done('{"type":"turn.completed"}\n')
+        with mock.patch.object(review.subprocess, "run", side_effect=fake):
+            self.assertEqual(review.run_codex("p", self.tmp, {}, []), GOOD)
+
+    def test_codex_error_is_the_reason_only(self) -> None:
+        events = '{"type":"item.completed","item":{"text":"transcript"}}\n{"type":"error","message":"usage limit hit"}\n'
+        with mock.patch.object(review.subprocess, "run", return_value=done(events, "lots of transcript", 1)), \
+                self.assertRaises(review.ReviewError) as e:
+            review.run_codex("p", self.tmp, {}, [])
+        self.assertEqual(str(e.exception), "usage limit hit")
+
+    def test_secret_in_answer_is_not_posted(self) -> None:
+        leaked = {**GOOD, "summary": "token sk-ant-oat01-abcdefghijklmnop"}
+        with mock.patch.dict(review.RUNNERS, {"claude": lambda *a: leaked}), \
+                mock.patch.object(review, "ENV_FILE", self.tmp / "missing"), \
+                self.assertRaisesRegex(review.ReviewError, "credential"):
+            review.review_with("claude", "p", self.tmp)
+        self.assertNotIn("abcdefghij", review.safe("bad sk-ant-oat01-abcdefghijklmnop here", []))
+        self.assertEqual(review.safe("x mysecretvalue1234 y", ["mysecretvalue1234"]), "x [redacted] y")
+
+
+class Main(unittest.TestCase):
+    """main() end to end, with a fake gh that keeps the PR's labels and records reviews."""
+
+    def setUp(self) -> None:
+        self.labels = {"review", "claude-ok", "review-ok", "qc-requested"}
+        self.reviews: list[dict] = []
+        self.calls: list[list[str]] = []
+        patch = mock.patch.object(review, "gh", side_effect=self.gh)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def gh(self, *args, input=None, check=True):
+        self.calls.append(list(args))
+        if args[:2] == ("pr", "view"):
+            return done(json.dumps({"title": "t", "body": "Reviewers: both", "headRefOid": "abc",
+                                    "baseRefName": "main", "labels": [{"name": n} for n in self.labels]}))
+        if args[:2] == ("label", "list"):
+            return done(json.dumps([{"name": n} for n in review.LABELS]))
+        if args[:3] == ("api", "-X", "DELETE"):
+            self.labels.discard(args[3].rsplit("/", 1)[1])
+            return done()
+        if args[:3] == ("api", "-X", "POST") and args[3].endswith("/labels"):
+            self.labels.add(args[5].split("=", 1)[1])
+            return done()
+        if args[:3] == ("api", "-X", "POST") and args[3].endswith("/reviews"):
+            self.reviews.append(json.loads(input))
+            return done("{}")
+        raise AssertionError(f"unexpected gh {args}")
+
+    def run_main(self, runners: dict, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with mock.patch.dict(review.RUNNERS, runners), mock.patch.object(review, "ENV_FILE", Path("/nonexistent")), \
+                contextlib.redirect_stdout(out):
+            code = review.main(["--repo", "o/r", "--pr", "7", *argv])
+        return code, out.getvalue()
+
+    def fail(self, *a):
+        raise review.ReviewError("Not logged in")
+
+    def test_both_ok(self) -> None:
+        code, _ = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD}, "--label", "review")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.labels, {"claude-ok", "codex-ok", "review-ok", "qc-requested"})
+        self.assertEqual(sorted(r["body"].splitlines()[0] for r in self.reviews),
+                         ["## Claude review: no P0/P1 findings", "## Codex review: no P0/P1 findings"])
+
+    def test_changes_posts_inline(self) -> None:
+        code, _ = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: BAD})
+        self.assertEqual(code, 0)
+        self.assertIn("review-changes", self.labels)
+        self.assertNotIn("review-ok", self.labels)
+        codex = next(r for r in self.reviews if r["body"].startswith("## Codex"))
+        self.assertEqual(codex["comments"][0]["path"], "a.py")
+        self.assertEqual(codex["commit_id"], "abc")
+
+    def test_failure_fails_loudly_and_never_ok(self) -> None:
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": self.fail}, "--label", "review")
+        self.assertEqual(code, 1)
+        self.assertIn("::error::Codex review did not run: Not logged in", out)
+        self.assertNotIn("review-ok", self.labels)
+        self.assertNotIn("codex-ok", self.labels)
+        self.assertEqual(len(self.reviews), 1)
+
+    def test_driver_crash_is_a_failure(self) -> None:
+        def crash(*a):
+            raise KeyError("x")
+        code, _ = self.run_main({"claude": crash, "codex": lambda *a: GOOD}, "--label", "review")
+        self.assertEqual(code, 1)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_rerun_one_agent_keeps_the_other_pair(self) -> None:
+        self.labels = {"review-codex", "claude-ok", "codex-changes", "review-changes"}
+        code, _ = self.run_main({"codex": lambda *a: GOOD}, "--label", "review-codex")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.labels, {"claude-ok", "codex-ok", "review-ok"})
+
+    def test_dry_run_writes_nothing(self) -> None:
+        code, out = self.run_main({"claude": lambda *a: BAD, "codex": self.fail}, "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("would post the Claude review", out)
+        self.assertEqual(self.reviews, [])
+        self.assertTrue(all(c[:2] == ["pr", "view"] for c in self.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -48,12 +48,17 @@ The VPS health and backup schedules operate independently.
 - `/plan` (with the owner; asks the route and `Merge: auto|hold`) → `/implement <plan>` → lands it. `/ship` lands loose
   work or merges a ready PR. `/deploy` puts existing code on preprod or prod after confirming the route. `/status`
   shows everything open.
-- **Review:** `.github/workflows/review.yml` reviews every PR when it opens (re-run: add the `review` label) and labels it
-  `review-ok` or `review-changes`.
+- **Review:** `.github/workflows/review.yml` runs on the self-hosted `ef-review` runner on the VPS (not GitHub's
+  machines; `agents/DEPLOY.md` "Review runner"). When a PR opens, Claude and/or Codex review it, per the body's
+  `Reviewers: claude|codex|both` line (default both), through `scripts/agent/review.py` and `review-prompt.md`. Re-run
+  with the label `review` (both), `review-claude` or `review-codex`. Each agent posts a review and labels
+  `<agent>-ok|<agent>-changes`; the overall label is `review-changes` if any says changes, else `review-ok` once
+  every requested agent is ok. A reviewer that fails (sign-in, usage limit) fails the job and sets no `review-ok`.
 - **QC:** `/qc`, run in the desktop app on the PC or laptop, deploys every PR labelled `qc-requested` to preprod, tests
   it in the built-in browser, comments a verdict, labels it `qc-passed` or `qc-failed`, and takes preprod down.
-- Labels: `qc-requested`, `qc-passed`, `qc-failed`, `on-preprod` (what preprod runs now), `review`, `review-ok`,
-  `review-changes`, `release-qc` (release QC issues).
+- Labels: `qc-requested`, `qc-passed`, `qc-failed`, `on-preprod` (what preprod runs now), `review`, `review-claude`,
+  `review-codex` (requests), `review-ok`, `review-changes` (overall), `claude-ok`, `claude-changes`, `codex-ok`,
+  `codex-changes` (per agent), `release-qc` (release QC issues).
 
 ## Deploys
 - **Preprod:** one shared stack, deployed only by `/preprod` and `/qc` (any branch or tag, several PRs through a `qc/<stamp>`
@@ -108,7 +113,7 @@ after `review-ok`, green CI and, if it asked for QC, `qc-passed`. A merge deploy
 `standard` and `careful`. The `fast` route, or the owner saying so in chat ("push it direct, no review"), overrides
 them for that change: repeat the override in the route confirmation and put `Route: fast (owner)` in the commit message.
 
-## Review guidelines (read by the review Action and Codex review)
+## Review guidelines (read by both reviewers on the `ef-review` runner)
 - Report only P0 (breaks prod, a security hole, data loss, a secret in the diff) and P1 (a real bug, a broken rule above,
   a missing migration or validation step). No style nits.
 - Check the diff against its plan (`agents/plans/<slug>.md`, linked in the PR): nothing outside **Files**, and each

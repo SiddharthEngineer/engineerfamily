@@ -267,6 +267,39 @@ in step 3, then reset each app role's password from `.env` (`ALTER ROLE wishlist
 
 ---
 
+### Review runner (`ef-review`)
+
+PR review (`.github/workflows/review.yml`) runs on a self-hosted GitHub Actions runner on the VPS, as the user
+`ghrunner`, with the owner's Claude and ChatGPT subscriptions: no API keys and no repo secret. GitHub triggers it;
+`scripts/agent/review.py` (always from engineerfamily `main`) runs Claude Code (`claude -p --model claude-opus-5-5`,
+read-only tools) and Codex (`codex exec --sandbox read-only`, its default model) on the PR checkout, without a GitHub
+token, and is the only thing that posts: one review per agent and the labels `claude-ok|claude-changes`,
+`codex-ok|codex-changes` and the overall `review-ok|review-changes`. Request labels: `review` (both),
+`review-claude`, `review-codex`. A new or ready PR uses its body's `Reviewers: claude|codex|both` line (default both).
+
+`ghrunner` is not in `docker`, `srv` or `sudo`, is denied `/srv` and the other home directories by ACL, has no SSH
+keys and no deploy keys, and gets only the job's `GITHUB_TOKEN` (pull-requests and issues write). Fork PRs never reach
+it: the job's `if` skips them before dispatch, and outside contributors' workflows need approval. A PR can still run
+code there (`gate.py` from its checkout), so keep the runner on same-repo PRs only.
+
+Setup, once, by the owner (`scripts/review-runner-setup.sh --help`; agents never run these):
+1. `sudo scripts/review-runner-setup.sh user`: creates `ghrunner` and its isolation.
+2. `sudo scripts/review-runner-setup.sh clis`: installs `claude` and `codex` in `~ghrunner/.local/bin`.
+3. `sudo -iu ghrunner codex login --device-auth`: sign Codex in with ChatGPT.
+4. `sudo -iu ghrunner claude setup-token`, then `sudo scripts/review-runner-setup.sh save-claude-token` and paste the
+   token (saved to `~ghrunner/.config/ef-review/env`, mode 600; the driver refuses a looser file).
+5. `scripts/review-runner-setup.sh repo-settings SiddharthEngineer/engineerfamily` (no sudo; `gh` as the owner):
+   outside contributors' workflows need approval, default `GITHUB_TOKEN` read-only.
+6. `sudo scripts/review-runner-setup.sh install SiddharthEngineer/engineerfamily`: one runner per repo (a personal
+   account can't share one), registered with `gh api -X POST repos/<repo>/actions/runners/registration-token`, labels
+   `self-hosted,ef-review`, a systemd service each. Add child repos to the same command when they get a review workflow.
+7. `sudo scripts/review-runner-setup.sh check`: every line PASS.
+8. Delete the old `CLAUDE_CODE_OAUTH_TOKEN` repo secret: `gh secret delete CLAUDE_CODE_OAUTH_TOKEN --repo SiddharthEngineer/engineerfamily`.
+
+When a review fails, the job's error line says why (`Claude review did not run: ...`). Not signed in or expired: redo
+step 3 or 4. Usage limit: wait, then re-add the request label. Dry run on any machine signed in to both:
+`python3 scripts/agent/review.py --repo <owner/repo> --pr <n> --dry-run` from a checkout of the PR (prints, posts nothing).
+
 ### VPS Layout
 
 | Path | Role |

@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""PR review driver for the self-hosted `ef-review` runner: runs Claude Code and/or Codex headless on the checked-out PR
+with read-only tools, validates their JSON verdicts, and is the only thing that writes to GitHub (one PR review per
+agent, the per-agent labels and the overall `review-ok` / `review-changes` label that /ship, /status and status.sh read).
+
+Usage: python3 scripts/agent/review.py --repo <owner/repo> --pr <n> [--label <label that triggered the run>]
+                                       [--agents claude,codex] [--workdir <PR checkout>] [--dry-run]
+
+Who reviews: the `review-claude` / `review-codex` / `review` (both) label that triggered the run, else `--agents`, else a
+`Reviewers: claude|codex|both` line in the PR body, else both. Each agent gets the prompt in review-prompt.md (next to
+this file) and must answer {verdict: ok|changes, summary, findings: [{path, line, severity: P0|P1, body}],
+browser_checks: [...]}. A missing or invalid answer, a sign-in or usage-limit error or a timeout fails the run with the
+reason only (never a transcript or a secret), and a failed run never sets `review-ok`.
+
+Agents get no GitHub token: their environment is an allowlist (HOME, PATH, ...) plus CLAUDE_CODE_OAUTH_TOKEN for
+Claude, read from the environment or ~/.config/ef-review/env (KEY=VALUE, mode 600). Codex uses its ChatGPT sign-in in
+~/.codex/auth.json. --dry-run posts nothing and changes no labels: it prints what it would post. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROMPT = HERE / "review-prompt.md"
+AGENTS = ("claude", "codex")
+TITLES = {"claude": "Claude review", "codex": "Codex review"}
+REQUEST_LABELS = {"review": AGENTS, "review-claude": ("claude",), "review-codex": ("codex",)}
+OVERALL = ("review-ok", "review-changes")
+LABELS = {  # name: (color, description); created when missing
+    "review": ("fbca04", "Request a Claude and a Codex review"),
+    "review-claude": ("fbca04", "Request a Claude review"),
+    "review-codex": ("fbca04", "Request a Codex review"),
+    "review-ok": ("0e8a16", "Every requested reviewer: no P0/P1 findings"),
+    "review-changes": ("d93f0b", "A reviewer found P0/P1 issues"),
+    "claude-ok": ("0e8a16", "Claude review: no P0/P1 findings"),
+    "claude-changes": ("d93f0b", "Claude review: P0/P1 findings"),
+    "codex-ok": ("0e8a16", "Codex review: no P0/P1 findings"),
+    "codex-changes": ("d93f0b", "Codex review: P0/P1 findings"),
+}
+CLAUDE_MODEL = "claude-opus-5-5"
+CLAUDE_TOOLS = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+                "Bash(python3 scripts/agent/gate.py:*)"]
+CLAUDE_DENY = ["Bash(git diff --no-index:*)"]  # would read files outside the repo
+ENV_KEEP = ("HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TERM", "TMPDIR", "CODEX_HOME", "XDG_CONFIG_HOME")
+ENV_FILE = Path.home() / ".config" / "ef-review" / "env"
+TIMEOUT = int(os.environ.get("EF_REVIEW_TIMEOUT", "1500"))  # seconds per agent
+BODY_LIMIT = 20000
+
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["verdict", "summary", "findings", "browser_checks"],
+    "properties": {
+        "verdict": {"type": "string", "enum": ["ok", "changes"]},
+        "summary": {"type": "string"},
+        "findings": {"type": "array", "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["path", "line", "severity", "body"],
+            "properties": {
+                "path": {"type": "string"},
+                "line": {"type": "integer"},
+                "severity": {"type": "string", "enum": ["P0", "P1"]},
+                "body": {"type": "string"},
+            },
+        }},
+        "browser_checks": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+SECRET_PATTERNS = re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{20,}|gh[opsur]_[A-Za-z0-9]{20,}"
+                             r"|github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.")
+
+
+class ReviewError(Exception):
+    """An agent did not produce a usable review. The message is safe to print."""
+
+
+# --- who reviews -------------------------------------------------------------------------------------------------
+
+def parse_reviewers(text: str) -> tuple[str, ...] | None:
+    """`claude`, `codex`, `both` (or `claude,codex`) -> agents; anything else -> None."""
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    if not words or not words <= {"claude", "codex", "both", "and"}:
+        return None
+    if "both" in words:
+        return AGENTS
+    picked = tuple(a for a in AGENTS if a in words)
+    return picked or None
+
+
+def body_reviewers(body: str) -> tuple[str, ...] | None:
+    """The `Reviewers: claude|codex|both` line of a PR body (markdown bold and list markers allowed)."""
+    for line in (body or "").splitlines():
+        m = re.match(r"^\s*(?:[-*]\s+)?\**reviewers\**\s*:\s*\**\s*(.*?)\s*\**\s*$", line, re.I)
+        if m:
+            return parse_reviewers(m.group(1)) or AGENTS
+    return None
+
+
+def requested_agents(label: str | None, body: str, agents: str | None = None) -> tuple[str, ...]:
+    if label and label in REQUEST_LABELS:
+        return REQUEST_LABELS[label]
+    if agents:
+        picked = parse_reviewers(agents.replace(",", " "))
+        if not picked:
+            raise SystemExit(f"--agents: expected claude, codex or both, got {agents!r}")
+        return picked
+    return body_reviewers(body) or AGENTS
+
+
+# --- the agents' answers -----------------------------------------------------------------------------------------
+
+def extract_json(text: str) -> object:
+    """The JSON object in an agent's final message: the whole text, a ```json fence, or the outermost {...}."""
+    text = (text or "").strip()
+    if not text:
+        raise ReviewError("empty answer")
+    candidates = [text]
+    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
+    if m:
+        candidates.append(m.group(1))
+    if "{" in text and "}" in text:
+        candidates.append(text[text.index("{"):text.rindex("}") + 1])
+    for c in candidates:
+        try:
+            return json.loads(c)
+        except ValueError:
+            continue
+    raise ReviewError("answer is not JSON")
+
+
+def validate(obj: object) -> dict:
+    """Check an answer against SCHEMA (by hand: no jsonschema dependency). Returns it, or raises ReviewError."""
+    if not isinstance(obj, dict):
+        raise ReviewError("answer is not a JSON object")
+    missing = [k for k in SCHEMA["required"] if k not in obj]
+    if missing:
+        raise ReviewError(f"answer is missing {', '.join(missing)}")
+    if obj["verdict"] not in ("ok", "changes"):
+        raise ReviewError("verdict must be ok or changes")
+    if not isinstance(obj["summary"], str) or not obj["summary"].strip():
+        raise ReviewError("summary must be a non-empty string")
+    if not isinstance(obj["findings"], list):
+        raise ReviewError("findings must be a list")
+    for i, f in enumerate(obj["findings"]):
+        if not isinstance(f, dict):
+            raise ReviewError(f"findings[{i}] is not an object")
+        if not isinstance(f.get("path"), str) or not f["path"].strip():
+            raise ReviewError(f"findings[{i}].path must be a non-empty string")
+        if isinstance(f.get("line"), bool) or not isinstance(f.get("line"), int) or f["line"] < 1:
+            raise ReviewError(f"findings[{i}].line must be a positive integer")
+        if f.get("severity") not in ("P0", "P1"):
+            raise ReviewError(f"findings[{i}].severity must be P0 or P1")
+        if not isinstance(f.get("body"), str) or not f["body"].strip():
+            raise ReviewError(f"findings[{i}].body must be a non-empty string")
+    if not isinstance(obj["browser_checks"], list) or not all(isinstance(c, str) for c in obj["browser_checks"]):
+        raise ReviewError("browser_checks must be a list of strings")
+    if obj["findings"] and obj["verdict"] == "ok":
+        raise ReviewError("verdict is ok but there are P0/P1 findings")
+    if not obj["findings"] and obj["verdict"] == "changes":
+        raise ReviewError("verdict is changes but there are no findings")
+    return obj
+
+
+# --- secrets -----------------------------------------------------------------------------------------------------
+
+def _strings(obj: object):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _strings(v)
+
+
+def known_secrets(env: dict[str, str]) -> list[str]:
+    """Credential values on this machine that must never reach a PR: tokens in the environment and the agents'
+    stored sign-ins."""
+    found = [v for k, v in env.items() if v and len(v) >= 12 and re.search(r"TOKEN|KEY|SECRET|PASSWORD", k)]
+    home = Path(env.get("HOME") or Path.home())
+    codex_home = Path(env.get("CODEX_HOME") or home / ".codex")
+    for path in (codex_home / "auth.json", home / ".claude" / ".credentials.json"):
+        try:
+            found += [s for s in _strings(json.loads(path.read_text())) if len(s) >= 16]
+        except (OSError, ValueError):
+            pass
+    return found
+
+
+def leaks(text: str, secrets: list[str]) -> bool:
+    return bool(SECRET_PATTERNS.search(text)) or any(s in text for s in secrets)
+
+
+def safe(msg: str, secrets: list[str], limit: int = 300) -> str:
+    """One line of an error message, with anything secret-shaped removed."""
+    msg = " ".join((msg or "").split())
+    for s in secrets:
+        msg = msg.replace(s, "[redacted]")
+    msg = SECRET_PATTERNS.sub("[redacted]", msg)
+    return msg[:limit] + ("..." if len(msg) > limit else "")
+
+
+# --- running the agents ------------------------------------------------------------------------------------------
+
+def load_env_file(path: Path | None = None) -> dict[str, str]:
+    """KEY=VALUE lines from the runner's env file. Refuses a file others can read."""
+    path = path or ENV_FILE
+    if not path.exists():
+        return {}
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        raise SystemExit(f"{path} must be mode 600 (chmod 600 {path})")
+    out = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip().removeprefix("export ").strip()] = v.strip().strip("'\"")
+    return out
+
+
+def agent_env(agent: str, base: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment an agent runs with: an allowlist, never GH_TOKEN/GITHUB_TOKEN or the ACTIONS_* tokens."""
+    base = dict(os.environ if base is None else base)
+    env = {k: base[k] for k in ENV_KEEP if base.get(k)}
+    local_bin = str(Path(env.get("HOME") or Path.home()) / ".local" / "bin")
+    env["PATH"] = local_bin + os.pathsep + env.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    if agent == "claude":
+        token = base.get("CLAUDE_CODE_OAUTH_TOKEN") or load_env_file().get("CLAUDE_CODE_OAUTH_TOKEN")
+        if token:
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        env["DISABLE_AUTOUPDATER"] = "1"
+    return env
+
+
+def build_prompt(repo: str, pr: int, title: str, base: str, body: str) -> str:
+    body = (body or "")[:BODY_LIMIT] or "(empty)"
+    return PROMPT.read_text().format(repo=repo, pr=pr, title=title, base=base, body=body)
+
+
+def claude_cmd() -> list[str]:
+    return ["claude", "-p", "--model", CLAUDE_MODEL, "--output-format", "json",
+            "--json-schema", json.dumps(SCHEMA), "--tools", "Read,Grep,Glob,Bash",
+            "--allowedTools", ",".join(CLAUDE_TOOLS), "--disallowedTools", ",".join(CLAUDE_DENY),
+            "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence"]
+
+
+def run_claude(prompt: str, workdir: Path, env: dict[str, str], secrets: list[str]) -> dict:
+    try:
+        p = subprocess.run(claude_cmd(), input=prompt, cwd=workdir, env=env, capture_output=True, text=True,
+                           timeout=TIMEOUT)
+    except FileNotFoundError:
+        raise ReviewError("claude is not installed for this user (~/.local/bin/claude)")
+    except subprocess.TimeoutExpired:
+        raise ReviewError(f"timed out after {TIMEOUT // 60} minutes")
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        out = None
+    if not isinstance(out, dict):
+        lines = [ln for ln in (p.stderr or p.stdout or "").splitlines() if ln.strip()]
+        raise ReviewError(f"exit {p.returncode}: {safe(lines[-1] if lines else 'no output', secrets)}")
+    if p.returncode != 0 or out.get("is_error") or out.get("subtype", "success") != "success":
+        reason = out.get("result") or out.get("subtype") or f"exit {p.returncode}"
+        raise ReviewError(safe(str(reason), secrets))
+    if isinstance(out.get("structured_output"), dict):
+        return validate(out["structured_output"])
+    return validate(extract_json(str(out.get("result") or "")))
+
+
+def codex_error(events: str, stderr: str, code: int, secrets: list[str]) -> str:
+    """The reason Codex failed: the last error event in its --json stream, else the last stderr line."""
+    reason = ""
+    for line in events.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "error":
+            reason = str(ev.get("message") or reason)
+        elif ev.get("type") == "turn.failed":
+            err = ev.get("error")
+            reason = str(err.get("message") if isinstance(err, dict) else err or reason)
+    if not reason:
+        lines = [ln for ln in (stderr or "").splitlines() if re.search(r"error|login|auth|limit|denied", ln, re.I)]
+        reason = lines[-1] if lines else f"exit {code}"
+    return safe(reason, secrets)
+
+
+def run_codex(prompt: str, workdir: Path, env: dict[str, str], secrets: list[str]) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        schema, last = Path(tmp) / "schema.json", Path(tmp) / "last.txt"
+        schema.write_text(json.dumps(SCHEMA))
+        cmd = ["codex", "exec", "--sandbox", "read-only", "--ephemeral", "--json", "--color", "never",
+               "--output-schema", str(schema), "-o", str(last), "-C", str(workdir), "-"]
+        try:
+            p = subprocess.run(cmd, input=prompt, cwd=workdir, env=env, capture_output=True, text=True,
+                               timeout=TIMEOUT)
+        except FileNotFoundError:
+            raise ReviewError("codex is not installed for this user (~/.local/bin/codex)")
+        except subprocess.TimeoutExpired:
+            raise ReviewError(f"timed out after {TIMEOUT // 60} minutes")
+        if p.returncode != 0:
+            raise ReviewError(codex_error(p.stdout, p.stderr, p.returncode, secrets))
+        answer = last.read_text() if last.exists() else ""
+    if not answer.strip():
+        raise ReviewError(codex_error(p.stdout, p.stderr, p.returncode, secrets) or "no answer")
+    return validate(extract_json(answer))
+
+
+RUNNERS = {"claude": run_claude, "codex": run_codex}
+
+
+def review_with(agent: str, prompt: str, workdir: Path) -> dict:
+    env = agent_env(agent)
+    secrets = known_secrets({**os.environ, **env})
+    result = RUNNERS[agent](prompt, workdir, env, secrets)
+    if leaks(json.dumps(result), secrets):
+        raise ReviewError("the answer contained a credential, so it was not posted")
+    return result
+
+
+# --- verdict -----------------------------------------------------------------------------------------------------
+
+def overall(labels: set[str], requested: tuple[str, ...], failed: set[str]) -> str | None:
+    """The overall label: review-changes if any agent says changes; review-ok only when nothing failed and every
+    requested agent has its ok label; otherwise none."""
+    if any(f"{a}-changes" in labels for a in AGENTS):
+        return "review-changes"
+    if failed:
+        return None
+    if requested and all(f"{a}-ok" in labels for a in requested):
+        return "review-ok"
+    return None
+
+
+def review_body(agent: str, result: dict, inline: bool) -> str:
+    verdict = "no P0/P1 findings" if result["verdict"] == "ok" else f"{len(result['findings'])} P0/P1 finding(s)"
+    lines = [f"## {TITLES[agent]}: {verdict}", "", result["summary"].strip()]
+    if result["findings"] and not inline:
+        lines += ["", "### Findings"]
+        lines += [f"- **{f['severity']}** `{f['path']}:{f['line']}`: {f['body'].strip()}" for f in result["findings"]]
+    elif result["findings"]:
+        lines += ["", "### Findings (inline)"]
+        lines += [f"- **{f['severity']}** `{f['path']}:{f['line']}`" for f in result["findings"]]
+    if result["browser_checks"]:
+        lines += ["", "### Browser checks for /qc"] + [f"- {c.strip()}" for c in result["browser_checks"]]
+    lines += ["", f"<sub>{TITLES[agent]} on the ef-review runner (scripts/agent/review.py).</sub>"]
+    return "\n".join(lines)
+
+
+# --- GitHub (only the driver writes) -----------------------------------------------------------------------------
+
+def gh(*args: str, input: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
+    p = subprocess.run(["gh", *args], input=input, capture_output=True, text=True)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"gh {args[0]} {args[1] if len(args) > 1 else ''} failed: {p.stderr.strip()[:300]}")
+    return p
+
+
+def pr_info(repo: str, pr: int) -> dict:
+    out = gh("pr", "view", str(pr), "--repo", repo, "--json", "title,body,labels,headRefOid,baseRefName").stdout
+    info = json.loads(out)
+    info["labels"] = {lb["name"] for lb in info.get("labels") or []}
+    return info
+
+
+def ensure_labels(repo: str) -> None:
+    out = gh("label", "list", "--repo", repo, "--limit", "200", "--json", "name").stdout
+    have = {lb["name"] for lb in json.loads(out or "[]")}
+    for name, (color, desc) in LABELS.items():
+        if name not in have:
+            gh("label", "create", name, "--repo", repo, "--color", color, "--description", desc, "--force")
+
+
+def remove_labels(repo: str, pr: int, names: set[str]) -> None:
+    for name in sorted(names):
+        gh("api", "-X", "DELETE", f"repos/{repo}/issues/{pr}/labels/{name}", check=False)
+
+
+def add_label(repo: str, pr: int, name: str) -> None:
+    gh("api", "-X", "POST", f"repos/{repo}/issues/{pr}/labels", "-f", f"labels[]={name}")
+
+
+def post_review(repo: str, pr: int, sha: str, agent: str, result: dict) -> None:
+    """One PR review with inline comments; if GitHub refuses a comment's line (not in the diff), post the findings in
+    the body instead."""
+    comments = [{"path": f["path"], "line": f["line"], "side": "RIGHT",
+                 "body": f"**{f['severity']}** ({TITLES[agent]}): {f['body'].strip()}"} for f in result["findings"]]
+    payload = {"commit_id": sha, "event": "COMMENT", "body": review_body(agent, result, inline=bool(comments)),
+               "comments": comments}
+    p = gh("api", "-X", "POST", f"repos/{repo}/pulls/{pr}/reviews", "--input", "-", input=json.dumps(payload),
+           check=False)
+    if p.returncode != 0 and comments:
+        payload.update(body=review_body(agent, result, inline=False), comments=[])
+        p = gh("api", "-X", "POST", f"repos/{repo}/pulls/{pr}/reviews", "--input", "-", input=json.dumps(payload),
+               check=False)
+    if p.returncode != 0:
+        raise RuntimeError(f"posting the {TITLES[agent]} failed: {p.stderr.strip()[:300]}")
+
+
+# --- main --------------------------------------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--pr", required=True, type=int)
+    ap.add_argument("--label", default="", help="the label that triggered this run, if any")
+    ap.add_argument("--agents", default="", help="claude, codex or both (overrides the PR body)")
+    ap.add_argument("--workdir", default=".", help="the PR checkout (default: the current directory)")
+    ap.add_argument("--dry-run", action="store_true", help="print what would be posted; post and label nothing")
+    args = ap.parse_args(argv)
+    workdir = Path(args.workdir).resolve()
+
+    info = pr_info(args.repo, args.pr)
+    agents = requested_agents(args.label or None, info.get("body") or "", args.agents or None)
+    print(f"PR #{args.pr}: reviewers {', '.join(agents)}" + (" (dry run)" if args.dry_run else ""))
+
+    if not args.dry_run:
+        ensure_labels(args.repo)
+        clear = {f"{a}-{v}" for a in agents for v in ("ok", "changes")} | set(OVERALL)
+        if args.label in REQUEST_LABELS:
+            clear.add(args.label)
+        remove_labels(args.repo, args.pr, clear & info["labels"])
+
+    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", info.get("baseRefName") or "main",
+                          info.get("body") or "")
+    results: dict[str, dict] = {}
+    failed: dict[str, str] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:
+        futures = {pool.submit(review_with, a, prompt, workdir): a for a in agents}
+        for fut in concurrent.futures.as_completed(futures):
+            agent = futures[fut]
+            try:
+                results[agent] = fut.result()
+            except ReviewError as e:
+                failed[agent] = str(e)
+            except Exception as e:  # noqa: BLE001 - a crash is a failed review, never a pass
+                failed[agent] = f"driver error: {type(e).__name__}"
+
+    for agent in agents:
+        if agent not in results:
+            continue
+        result = results[agent]
+        if args.dry_run:
+            print(f"--- would post the {TITLES[agent]} and label {agent}-{result['verdict']}:")
+            print(json.dumps(result, indent=2))
+            continue
+        try:
+            post_review(args.repo, args.pr, info["headRefOid"], agent, result)
+            add_label(args.repo, args.pr, f"{agent}-{result['verdict']}")
+        except RuntimeError as e:
+            failed[agent] = str(e)
+
+    if not args.dry_run:
+        labels = pr_info(args.repo, args.pr)["labels"]
+        verdict = overall(labels, agents, set(failed))
+        stale = set(OVERALL) - {verdict} if verdict else {"review-ok"}
+        remove_labels(args.repo, args.pr, stale & labels)
+        if verdict and verdict not in labels:
+            add_label(args.repo, args.pr, verdict)
+        print(f"overall: {verdict or 'none (not every requested review finished)'}")
+
+    for agent, reason in sorted(failed.items()):
+        print(f"::error::{TITLES[agent]} did not run: {reason}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

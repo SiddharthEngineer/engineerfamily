@@ -19,6 +19,9 @@ Before reading code, ask (AskUserQuestion, recommended option first; the default
   wants `/implement` to ship it as the last step, by the route's prod command).
 - **Merge:** for a PR, does the implementer merge once review, CI (and QC) are green (`auto`), or wait for the owner
   (`hold`)? Default `hold` for `review` risk, `auto` for `low`.
+- **Reviewers:** for a PR, who reviews it on the `ef-review` runner: `claude`, `codex` or `both`. Default: the agent
+  that will *not* implement it (cross-review: `codex` if Claude Code implements, `claude` if Codex does), or `both` on
+  the `careful` route.
 
 Record the answers in the plan header (§4). `/implement` follows them without asking again, and never adds steps.
 
@@ -51,6 +54,7 @@ Record the answers in the plan header (§4). `/implement` follows them without a
 **Route:** fast | standard | careful (+ any overrides the owner chose, e.g. "standard, QC the PR")
 **Landing:** direct | pr | pr+qc (from the route)
 **Merge:** auto | hold (PRs only)
+**Reviewers:** claude | codex | both (PRs only)
 **Deploy:** none | preprod | prod (when landed)
 **Issue:** #n (optional)
 **Depends on:** <slug> (optional)

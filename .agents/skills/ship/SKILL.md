@@ -15,4 +15,5 @@ and if it's labelled `qc-requested` it also has `qc-passed`. Show the owner what
    line with what you will and won't do. Landing never deploys unless the owner asked for that too (`/deploy`).
 2. `scripts/validate.sh`, and review the final diff against `origin/main`. Run the gate when there's a plan (`make gate
    plan=<plan>`).
-3. Land as `/implement` §3 describes. Report the commit or PR link and the next step.
+3. Land as `/implement` §3 describes, with the `Reviewers: claude|codex|both` line in the PR body (from the plan;
+   with no plan, the agent that isn't you, or `both` on `careful`). Report the commit or PR link and the next step.

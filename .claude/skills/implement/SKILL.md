@@ -42,12 +42,15 @@ Runs in a session the owner can watch, on any machine with a clone (VPS, PC or l
   never force). If `main` moved, rebase and validate again.
 - **`pr` / `pr+qc`:** `git push -u origin HEAD`, then
   `gh pr create --repo SiddharthEngineer/engineerfamily --base main` with: summary, plan link, validation output, the
-  plan's **Browser QC** steps verbatim, and a `Landing: <pr|pr+qc>, Merge: <auto|hold>` line. For `pr+qc`, add the
-  label `qc-requested`. The reviewer Action reviews the PR when it opens.
+  plan's **Browser QC** steps verbatim, a `Landing: <pr|pr+qc>, Merge: <auto|hold>` line, and a line of its own
+  `Reviewers: <claude|codex|both>` from the plan header (no header line: the agent that isn't you, or `both` on
+  `careful`). For `pr+qc`, add the label `qc-requested`. The `ef-review` runner reviews the PR when it opens.
 - **`Deploy: preprod`:** after pushing, run `/preprod` with this branch and give the owner the URL.
 - **`Merge: auto`:** wait for `gh pr checks <n> --watch --interval 60` (one blocking call, AGENTS.md "Long-running
   commands"), then check once for the `review-ok` label and, for `pr+qc`, the `qc-passed` label. A label that isn't
-  there yet means stop and tell the owner; don't loop on it. On `review-changes`, fix the findings on the branch and add the `review` label to re-run the reviewer.
+  there yet means stop and tell the owner; don't loop on it. On `review-changes`, fix the findings on the branch and re-run the reviewer that asked for changes
+  (label `review-claude` or `review-codex`; `review` for both). A failed Review job means a reviewer didn't run
+  (its error line says why): tell the owner, never merge without `review-ok`.
   Merge with `gh pr merge <n> --merge --delete-branch` only when all are green. **`Merge: hold`:** stop and tell the owner
   the PR is ready.
 - **`Deploy: prod`:** once it's on `main` (and merged, for a PR), follow `/deploy` with the plan's route: for `fast` or
