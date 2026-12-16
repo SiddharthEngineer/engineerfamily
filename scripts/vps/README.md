@@ -71,3 +71,33 @@ journalctl --user -u engineerfamily-db-backup -n 20            # "backup set …
 ```
 
 Copy the units again only when these files change; the script itself updates with every prod release.
+
+## Health timer
+
+`engineerfamily-health.{service,timer}` run `scripts/vps/health.py tick` from the prod checkout every 15 minutes as `dev`.
+A tick runs the routine cleanup rules once a day (Docker build cache over 3 GB, exited containers, stale `/tmp`) and the
+pressure rules only while disk is over 80% (all build cache, images unused 7 days, uv and pip caches, old Playwright
+builds). It never touches Docker volumes, `/srv` or `~/backups` (`scripts/backup-db.sh` rotates those). Then it opens
+an issue labelled `vps-health` in this repo per problem (disk 80%/90%, under 400 MB memory available, over 2 GB swap,
+15-minute load over 2 per CPU for 15 minutes), comments daily while it lasts and closes it on recovery. Disk notices
+list the largest directories; memory notices list the open Claude sessions. Read-only views: `python3
+scripts/vps/health.py check`, `… clean --dry-run`, `… sessions`.
+
+Config (optional), a file only `dev` reads: `~/.config/engineerfamily/health.env` with `NTFY_TOPIC=…` (GitHub sends no
+push for issues your own account opens), `HEALTH_REPO=owner/name`, and threshold overrides (`DISK_CLEAN_PCT=85`, …;
+see the script's docstring). State and log: `~/.local/state/engineerfamily/health.{json,log}`.
+
+Install once, after the first prod release that ships `scripts/vps/health.py`, replacing agent-runner's cron line:
+
+```bash
+install -m 600 /dev/null ~/.config/engineerfamily/health.env
+grep '^NTFY_TOPIC=' ~/.config/agent-runner/env >> ~/.config/engineerfamily/health.env   # keep the same push topic
+python3 /srv/engineerfamily-prod/scripts/vps/health.py clean --dry-run                  # what a cleanup would free
+crontab -l | grep -v 'agent-runner health tick' | crontab -                             # drop the old tick
+cp /srv/engineerfamily-prod/scripts/vps/engineerfamily-health.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now engineerfamily-health.timer
+systemctl --user start engineerfamily-health.service && journalctl --user -u engineerfamily-health -n 20
+```
+
+Close any open `[vps]` issues left in the agent-runner repo by hand; the new tick tracks only its own.

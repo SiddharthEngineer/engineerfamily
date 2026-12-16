@@ -1,0 +1,11 @@
+# Runs engineerfamily-health.service every 15 minutes (replaces agent-runner's `*/15 … health tick` cron line).
+[Unit]
+Description=engineerfamily VPS health tick every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target

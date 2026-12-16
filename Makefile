@@ -235,7 +235,7 @@ db-r2:
 # (idempotently) before `up` once WISHLISTS_DB_PASSWORD_PREPROD is in the preprod .env.
 preprod-deploy:
 	@test -n '$(ref)' || { echo "preprod-deploy needs ref=<tag|branch> (e.g. ref=main)" >&2; exit 2; }
-	@export STRELITZIA_PREPROD_DIR=$(STRELITZIA_PREPROD_DIR) WORDLE_PREPROD_DIR=$(WORDLE_PREPROD_DIR) \
+	@umask 022; export STRELITZIA_PREPROD_DIR=$(STRELITZIA_PREPROD_DIR) WORDLE_PREPROD_DIR=$(WORDLE_PREPROD_DIR) \
 		XMAS_PREPROD_DIR=$(XMAS_PREPROD_DIR); s=$(CURDIR)/scripts; \
 		r=$$(bash $$s/preprod-ref.sh $(PREPROD_DIR) '$(ref)') || exit 2; \
 		mode=; \
