@@ -1,14 +1,13 @@
 ---
 name: qc
 description: Browser QC for Engineer Family. Deploys the open PRs labelled qc-requested (or named PRs, or a release tag) to preprod, tests them in the desktop app's built-in browser with the signed-in test accounts, comments a verdict on each PR, then takes preprod down. Use when the owner says run QC, test the QC queue, QC PR #n, or QC release vX.Y.Z.
-argument-hint: [PR# …] | release vX.Y.Z
 ---
 
 # Browser QC: $ARGUMENTS
 
-Run this in the **Claude or Codex desktop app on the PC or laptop**, using the app's built-in browser pane. It's
-signed in to the QC Google accounts. Never use a separate Chrome or Playwright profile, and never sign in or type a
-password: if the pane is signed out, ask the owner to sign in.
+Run this in the **Claude or Codex desktop app on the PC or laptop**. Use the local shell with `ssh vps` for preprod
+commands and the app's built-in browser for QC. If origin access is denied, mark QC blocked and tear down the session.
+If the browser needs a QC Google account, hand off sign-in to the owner inside the app's browser.
 
 You own preprod for the whole run: deploy, test, report, take it down. Ask nothing the owner already decided. Ask
 before replacing a preprod someone else is using (`/preprod` covers that).
@@ -85,12 +84,15 @@ verdict and link.
 
 ## 5. Release batches (before prod)
 `make prod-release` deploys only a site tag whose exact pinned batch passed browser QC.
-1. `make prod-changes v=<tag>` on the VPS shows what the batch holds. Read the PRs it lists, and their QC comments
+1. `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'make -C ~/src/engineerfamily prod-changes v=<tag>'` previews the batch.
+   Use the pilot checkout in the [deploy runbook](../../../agents/DEPLOY.md#skills-pilot-before-e19-merges) if E19 is still
+   open. Read the PRs the preview lists and their QC comments
    (steps that already passed on a PR need only a smoke check here, unless the pins changed underneath them).
-2. Deploy with `/preprod vX.Y.Z` and `pinned=1`. Don't substitute newer refs.
-3. Test as in §3. Report on an issue titled `Release QC vX.Y.Z` with the label `release-qc` (create it if it doesn't
-   exist): the same table, with a **Batch:** line listing every repo's commit.
-4. **Approve** only if every step passed or is `left_for_you`. Record it on the VPS:
-   `make qc-approve v=<tag> report=<issue url>`. That writes the receipt `prod-release` checks, from the commits
-   preprod is actually running. Close the issue. Tell the owner to ship with `make prod-release v=<tag>`.
-5. Take preprod down. Never run `prod-release`, `deploy-prod` or push tags yourself.
+2. Deploy over SSH using `/preprod` and `make preprod-deploy ref=<tag> pinned=1`. Record all four deployed commits.
+3. Test as in §3. Recheck the deployed commits before reporting. Report on an issue titled `Release QC vX.Y.Z`
+   with the label `release-qc`. Use the same table and add a **Batch** line listing every repo's commit.
+4. **Approve** only if every step passed or is `left_for_you`. Before taking preprod down, run `make qc-approve
+   v=<tag> report=<issue url>` and then `make qc-verify v=<tag>` over SSH. During the pilot, use the runbook's receipt
+   commands so the current production gate sees the approval. Close the issue after verification succeeds.
+5. Use `/preprod down` over SSH after a pass, failure or blocker. For an approved batch, tell the owner to ship with
+   `make prod-release v=<tag>`.

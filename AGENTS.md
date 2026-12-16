@@ -18,8 +18,8 @@ Layout and routing are in `README.md`; how deploys work is in `agents/DEPLOY.md`
 for each conf. CI runs the same on every PR.
 
 ## Workflow (skills in `.claude/skills/`, mirrored to `.agents/skills/` for Codex by `scripts/sync-skills.sh`)
-Nothing runs on a timer: every agent is a session the owner starts and can watch, on the VPS, PC or laptop.
-GitHub is the queue: PRs, their labels and comments.
+The owner starts workflow agents interactively on the VPS, PC or laptop. GitHub PRs, labels and comments form the queue.
+The VPS health and backup schedules operate independently.
 - `/plan` (with the owner; asks how it lands: `direct`, `pr` or `pr+qc`, `Merge: auto|hold`) → `/implement <plan>` → lands
   it. `/ship` lands loose work or merges a ready PR. `/status` shows everything open.
 - **Review:** `.github/workflows/review.yml` reviews every PR when it opens (re-run: add the `review` label) and labels it

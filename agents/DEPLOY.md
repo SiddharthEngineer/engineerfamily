@@ -7,8 +7,8 @@ Before a prod deploy, `make prod-changes` shows what will ship.
 ### Versions and releases
 
 Versions come from `scripts/agent/versions.py` (repos and clones in `agents/release.toml`), not from hand-made tags.
-Until 2026-12 the agent-runner cron tagged every merge; now nothing runs on a timer, so tags are made when a release is
-prepared (`make prod-release` step 1 syncs all four repos; `make release-status` shows where each stands):
+The old `agent-runner run` cron tagged every merge. Tags are now made when a release is prepared (`make prod-release`
+step 1 syncs all four repos; `make release-status` shows where each stands). VPS health and backup schedules run separately.
 
 1. **A sync tags everything merged since the last tag as the next patch**, `v1.4.2` → `v1.4.3`, and the GitHub
    pre-release `v1.4` moves to it, its notes listing every patch and PR in the minor.
@@ -84,6 +84,26 @@ anything is checked out (`scripts/preprod-ref.sh`), and so are the child overrid
 recreates nginx. Push first, because it deploys what is on GitHub.
 
 #### Browser QC for a release batch
+
+##### Skills pilot before E19 merges
+
+Open the `ef-agent-skills` checkout in the desktop app and run its repo-local `/qc release <tag>` skill. The VPS uses
+the `agents/skills-workflow` checkout at `~/src/ef-agent-skills` for all QC Make targets during the pilot. Refresh
+that checkout with `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'git -C ~/src/ef-agent-skills pull --ff-only'`.
+Keep the production tooling checkout at `~/src/engineerfamily` on `main`.
+
+Once the pinned batch passes browser QC, write its receipt where the current gate can read it. Replace the example URL
+with the QC report URL and run these commands from the desktop shell before taking preprod down:
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'EF_STATE="${AGENT_RUNNER_STATE:-$HOME/.local/state/agent-runner}" make -C ~/src/ef-agent-skills qc-approve v=v1.9.0 report="https://github.com/SiddharthEngineer/engineerfamily/issues/123"'
+ssh -o BatchMode=yes -o ConnectTimeout=8 vps '~/.local/bin/agent-runner qc --verify-release v1.9.0'
+```
+
+After E19 merges and the VPS `~/src/engineerfamily` checkout is updated, use that checkout and `make qc-approve`
+and `make qc-verify` with their default state directory. The new verifier also reads receipts saved during the pilot.
+
+##### Release batch steps
 
 After code review and merge, choose a single engineerfamily release tag for the batch. If the batch includes child
 changes, open one engineerfamily PR that updates the relevant `components.toml` pins to their merged child tags.

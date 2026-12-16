@@ -1,7 +1,6 @@
 ---
 name: preprod
 description: Put one or more Engineer Family branches or PRs (including child-app PRs) on the shared preprod, check what preprod is running, or take it down. Use when the owner says deploy to preprod, put PR #n on preprod, what's on preprod, or preprod down. Never touches prod.
-argument-hint: <PR#|branch|vX.Y.Z> [more PRs…] | status | down
 ---
 
 # Preprod: $ARGUMENTS
@@ -11,9 +10,15 @@ and `/qc` deploy it, and only when someone starts them. It runs one thing at a t
 there.
 
 ## Running commands on the VPS
-Every `make` target acts on the `/srv` checkouts on the VPS. From the PC or laptop, wrap each command in `ssh vps '…'`;
-on the VPS, run it directly. Always use the dev clone, after a pull, so the Makefile is current:
-`ssh vps 'cd ~/src/engineerfamily && git pull -q --ff-only && make <target> …'`
+From the PC or laptop, run the preprod commands with the local shell tool over the `vps` SSH alias. Every `make`
+target operates on the VPS `/srv` checkouts. Check connectivity and refresh the dev checkout once before deploying:
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'git -C ~/src/engineerfamily pull --ff-only && make -C ~/src/engineerfamily preprod-ps'
+```
+
+On the VPS, omit the SSH wrapper. For the skills pilot before E19 merges, use the separate checkout documented in
+[the deploy runbook](../../../agents/DEPLOY.md#skills-pilot-before-e19-merges) for every `make -C` below.
 
 ## status
 1. `ssh vps 'cd ~/src/engineerfamily && make preprod-ps && git -C /srv/engineerfamily-preprod log -1 --format="%h %D %s" && cat /srv/engineerfamily-preprod/services/shared/version.json 2>/dev/null'`
@@ -33,21 +38,24 @@ on the VPS, run it directly. Always use the dev clone, after a pull, so the Make
    - **Child-app PRs** (Strelitzia, Wordle, xmas-gifts): same rule in that repo's clone. One PR: its branch; several:
      a `qc/<stamp>` branch there. Pass it as `strelitzia=<branch>`, `wordle=<branch>` or `wishlists=<branch>`. Children
      you don't name float on their newest tag.
-3. **Deploy:** `make preprod-deploy ref=<ref> [strelitzia=…] [wordle=…] [wishlists=…]` on the VPS. It builds and starts
-   the stack and returns when the containers are up (a few minutes on a full build). Stream it; don't background it.
+3. **Deploy:** From the desktop shell, run `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'make -C ~/src/engineerfamily preprod-deploy ref=<ref>'`
+   with any child overrides inside the remote command. For release QC use `ref=<tag> pinned=1`. Keep the SSH command
+   running until the build exits, then check its exit status.
 4. **Verify it's really what you asked for.** These checks have to pass before anyone tests:
-   - `git -C /srv/engineerfamily-preprod rev-parse HEAD` (and each child's `/srv/<Repo>-preprod`) equals the commit you
-     pushed.
+   - On the VPS, `git -C /srv/engineerfamily-preprod rev-parse HEAD` and the equivalent command in each child's
+     `/srv/<Repo>-preprod` show the intended commits. For a release, resolve the site tag and every tag in that site's
+     `components.toml` against their origins, preferring the peeled commit for annotated tags.
    - Through Cloudflare (signed out): `https://preprod.engineerfamily.net/healthz`, `/privacy` and
      `/strelitzia/privacy` return 200 (`curl -s -o /dev/null -w "%{http_code}"`).
    - On the VPS, through nginx's health server: `curl -s 127.0.0.1:8080/strelitzia/dashboard/api/health` and
-     `/wordle/api/health` return `ok` JSON.
+     `/wordle/api/health` and `/wishlists/api/health` return `ok` JSON.
    If a check fails, read `make preprod-logs` (tail 100) and report. Don't hand a broken preprod to QC.
 5. **Mark it:** add the `on-preprod` label to every PR you deployed, and remove it from PRs that are no longer there.
    Tell the owner the URL, the commits and the PRs.
 
 ## down
-`make preprod-down` on the VPS, remove `on-preprod` from every PR that has it, and delete any `qc/*` branches you pushed
+Run `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'make -C ~/src/engineerfamily preprod-down && make -C ~/src/engineerfamily preprod-ps'`.
+Remove `on-preprod` from every PR that has it, and delete any `qc/*` branches you pushed
 (`git push origin --delete qc/<stamp>`, in each repo). Preprod's databases are volumes and stay. Never drop them.
 
 ## Never

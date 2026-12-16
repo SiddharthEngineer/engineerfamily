@@ -1,7 +1,6 @@
 ---
 name: plan
-description: Plan an Engineer Family feature or fix with the owner and write agents/plans/<slug>.md, including how it lands (direct to main, PR, or PR plus browser QC). Use when the owner asks to plan, spec or scope a change, or passes an issue number to plan.
-argument-hint: <feature description | GitHub issue # | path to an RCA note>
+description: Plan an Engineer Family feature or fix with the owner and write a file in agents/plans/, including how it lands (direct to main, PR, or PR plus browser QC). Use when the owner asks to plan, spec or scope a change, or passes an issue number to plan.
 ---
 
 # Plan: $ARGUMENTS

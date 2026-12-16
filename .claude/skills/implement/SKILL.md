@@ -1,7 +1,6 @@
 ---
 name: implement
 description: Implement an Engineer Family plan task by task, validating after each, then land it the way the plan's Landing line says (direct push, PR, or PR queued for browser QC). Use when the owner says implement, build or do a plan in agents/plans/.
-argument-hint: <agents/plans/<slug>.md>
 ---
 
 # Implement $ARGUMENTS

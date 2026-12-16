@@ -1,7 +1,6 @@
 ---
 name: ship
 description: Land finished Engineer Family work that has no running /implement, either a direct push to main or a PR (optionally queued for browser QC), or merge a PR that is ready. Use when the owner says ship, land, open a PR for this, or merge PR #n.
-argument-hint: [agents/plans/<slug>.md | PR number]
 ---
 
 # Ship $ARGUMENTS
