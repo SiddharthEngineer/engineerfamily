@@ -47,7 +47,8 @@ class Receipt(GitTestCase):
             path = self.tmp / f"{name}-preprod"
             self.sh("git", "clone", "-q", f"https://github.com/SiddharthEngineer/{name}.git", str(path))
             env[var] = str(path)
-        self.statuses: dict[str, list[dict]] = {}  # sha -> statuses, newest first (as GitHub lists them)
+        self.statuses: dict[str, list[dict]] = {}
+        self.poster = "SiddharthEngineer"  # the account gh posts as  # sha -> statuses, newest first (as GitHub lists them)
         for patch in (mock.patch.dict(os.environ, env), mock.patch.object(qc_receipt, "gh_api", self.fake_api)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -57,9 +58,9 @@ class Receipt(GitTestCase):
             sha = args[2].rsplit("/", 1)[1]
             self.assertTrue(args[2].startswith("repos/SiddharthEngineer/engineerfamily/statuses/"))
             fields = dict(a.split("=", 1) for a in args[4::2])
-            self.statuses.setdefault(sha, []).insert(0, {**fields, "created_at": "2026-12-16T00:00:00Z",
-                                                         "creator": {"login": "SiddharthEngineer"}})
-            return "{}"
+            st = {**fields, "created_at": "2026-12-16T00:00:00Z", "creator": {"login": self.poster}}
+            self.statuses.setdefault(sha, []).insert(0, st)
+            return json.dumps(st)
         # --paginate <url> --jq '.[] | select(.context == "qc/release") | tojson': every page, one JSON per line.
         self.assertEqual((args[0], args[2]), ("--paginate", "--jq"))
         sha = args[1].split("/commits/", 1)[1].split("/", 1)[0]
@@ -162,6 +163,16 @@ class Receipt(GitTestCase):
         self.assertIn("no browser QC approval", out)
         with mock.patch.dict(os.environ, {"EF_QC_APPROVERS": "SiddharthEngineer, someone-else"}):
             self.assertEqual(self.cli("verify", "v2.1.0")[0], 0)
+
+    def test_approve_and_skip_fail_as_another_account(self):
+        self.poster = "some-app[bot]"
+        self.stage("v2.1.0", "v1.1.0")
+        code, out = self.cli("approve", "v2.1.0")
+        self.assertEqual(code, 1)
+        self.assertIn("posted as some-app[bot]", out)
+        code, out = self.cli("skip", "v2.1.0")
+        self.assertEqual(code, 1)  # prod-release stops: a skip skipped can't see is no record
+        self.assertIn("posted as some-app[bot]", out)
 
     def test_untrusted_newer_status_is_ignored(self):
         self.approved()

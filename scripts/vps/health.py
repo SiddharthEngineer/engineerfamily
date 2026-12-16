@@ -495,20 +495,19 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
     return answer
 
 
-def details_for(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict) -> str:
-    """The extra section for a new problem's issue: where Codex's private report is, then the plain listing. The
-    diagnosis is best effort: on a full disk it can't even save its report, and the issue must still open."""
+def diagnosis_note(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict) -> str:
+    """A comment saying where Codex's private report is, or "". Best effort: it runs only after the issues are open
+    and saved (a 15-minute Codex run must never cost the alert), and on a full disk it can't even save its report."""
     try:
         saved = diagnose(found, m, cleaned, state)
     except Exception as exc:  # noqa: BLE001 - never let the diagnosis stop the alert
         log({"rule": "diagnosis-failed", "error": f"{type(exc).__name__}: {exc}"[:300]})
         saved = None
-    note = ""
-    if saved:
-        note = (f"**Codex looked into it** (full access: it may have run safe cleanup). Its report stays on the VPS, "
-                f"since it can name processes and paths: `python3 {Path(__file__).resolve()} report` "
-                f"(`{saved.name}`).\n\n")
-    return note + (biggest() if any(p.cleanable for p in found) else "")
+    if not saved:
+        return ""
+    return (f"**Codex looked into it** (full access: it may have run safe cleanup). Its report stays on the VPS, since "
+            f"it can name processes and paths: `python3 {Path(__file__).resolve()} report` (`{saved.name}`).\n\n"
+            f"{MARKER}")
 
 
 def locked():
@@ -592,14 +591,16 @@ def tick() -> int:
         listing = sessions_report(sessions, state, at)
         open_ = state.setdefault("open", {})
         new = [p for p in found if p.key not in open_]
-        details = details_for(new, m, cleaned, state) if new else ""
+        disk = biggest() if any(p.cleanable for p in new) else ""
+        opened: list[int] = []
         for p in found:
             entry = open_.get(p.key)
-            extra = listing if p.key in ("memory", "swap") else ""
+            extra = listing if p.key in ("memory", "swap") else disk if p.cleanable else ""
             if entry is None:
-                issue = notify_new(p, m, cleaned, "\n\n".join(x for x in (extra, details) if x))
+                issue = notify_new(p, m, cleaned, extra)
                 if issue is not None:
                     open_[p.key] = {"since": at.isoformat(), "issue": issue, "last_notified": at.isoformat()}
+                    opened.append(issue)
             elif at - datetime.fromisoformat(entry["last_notified"]) >= RENOTIFY:
                 body = f"Still open: {p.summary} (since {entry['since']}).\n\n{report(m, cleaned, extra)}"
                 if gh("issue", "comment", str(entry["issue"]), "--body", body) is not None:
@@ -609,6 +610,12 @@ def tick() -> int:
             if gh("issue", "close", str(open_[key]["issue"]), "--comment", body) is not None:
                 del open_[key]
         save_state(state)
+        # Only now the slow part: every alert is already open and saved, whatever happens to the diagnosis.
+        note = diagnosis_note(new, m, cleaned, state) if new else ""
+        for issue in opened if note else []:
+            gh("issue", "comment", str(issue), "--body", note)
+        if new:
+            save_state(state)  # its 6 h spacing
         return 0
     finally:
         lock.close()

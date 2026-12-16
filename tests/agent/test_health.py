@@ -137,20 +137,27 @@ class Tick(unittest.TestCase):
         create = next(c for c in self.calls if c[:2] == ("issue", "create"))
         return create[create.index("--body") + 1]
 
-    def test_issue_points_at_the_private_diagnosis(self) -> None:
+    def test_issue_opens_first_then_the_diagnosis_note(self) -> None:
         self.diagnosis = Path(self._tmp.name) / "diagnoses" / "20261216T000000Z.md"
-        self.run_tick(metrics(disk_pct=85))
-        body = self.body_of_new_issue()
-        self.assertIn("Codex looked into it", body)
-        self.assertIn("20261216T000000Z.md", body)
-        self.assertIn("health.py report", body)
-        self.assertIn("du listing", body)
+        seen = []
+
+        def diagnose(*a, **k):  # by now the issue is open and saved
+            seen.append((any(c[:2] == ("issue", "create") for c in self.calls), health.load_state().get("open", {})))
+            return self.diagnosis
+        with mock.patch.object(health, "diagnose", diagnose):
+            self.run_tick(metrics(disk_pct=85))
+        self.assertEqual(seen, [(True, {"disk": mock.ANY})])
+        self.assertIn("du listing", self.body_of_new_issue())
+        comment = next(c for c in self.calls if c[:3] == ("issue", "comment", "7"))
+        note = comment[comment.index("--body") + 1]
+        self.assertIn("Codex looked into it", note)
+        self.assertIn("20261216T000000Z.md", note)
+        self.assertIn("health.py report", note)
 
     def test_listing_when_codex_cannot_run(self) -> None:
         self.run_tick(metrics(disk_pct=85))
-        body = self.body_of_new_issue()
-        self.assertIn("du listing", body)
-        self.assertNotIn("Codex", body)
+        self.assertIn("du listing", self.body_of_new_issue())
+        self.assertFalse(any(c[:2] == ("issue", "comment") for c in self.calls))
 
     def test_failed_diagnosis_still_opens_the_issue(self) -> None:
         def full_disk(*a, **k):

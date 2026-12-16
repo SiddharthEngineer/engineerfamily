@@ -84,8 +84,14 @@ def latest_status(sha: str) -> dict | None:
 
 
 def post_status(sha: str, state: str, description: str, url: str | None = None) -> None:
+    """Post the status, then fail unless GitHub says an approver posted it: verify and skipped ignore anyone else's,
+    so a record from another token would look written here and count for nothing there."""
     fields = {"state": state, "context": CONTEXT, "description": description[:140], **({"target_url": url} if url else {})}
-    gh_api("-X", "POST", f"repos/{repo()}/statuses/{sha}", *[a for k, v in fields.items() for a in ("-f", f"{k}={v}")])
+    out = gh_api("-X", "POST", f"repos/{repo()}/statuses/{sha}", *[a for k, v in fields.items() for a in ("-f", f"{k}={v}")])
+    login = ((json.loads(out or "{}").get("creator") or {}).get("login") or "")
+    if login.lower() not in approvers():
+        raise Fail(f"the {CONTEXT} status was posted as {login or 'an unknown account'}, which isn't in EF_QC_APPROVERS "
+                   f"({', '.join(sorted(approvers()))}), so it doesn't count: run this with the owner's gh login")
 
 
 def batch_digest(expected: dict[str, str]) -> str:
