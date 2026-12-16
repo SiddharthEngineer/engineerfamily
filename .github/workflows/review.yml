@@ -8,8 +8,13 @@ on:
   pull_request:
     types: [opened, ready_for_review, labeled]
 
+# A new review of the same PR cancels the running one. Any other label event (the verdict label the review itself adds,
+# qc-*, on-preprod) gets a group of its own: it is skipped below, and in the PR's group it would cancel the review
+# that labelled it before its summary posts.
 concurrency:
-  group: review-${{ github.event.pull_request.number }}
+  group: >-
+    review-${{ github.event.pull_request.number }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'review' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
