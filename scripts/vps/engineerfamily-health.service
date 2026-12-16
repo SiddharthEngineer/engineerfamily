@@ -1,0 +1,14 @@
+# VPS health tick (scripts/vps/health.py): measure, clean, measure, and keep one `vps-health` issue per open problem.
+# A systemd *user* unit for `dev`: install steps in scripts/vps/README.md ("Health timer").
+# Logs: journalctl --user -u engineerfamily-health; ~/.local/state/engineerfamily/health.log
+[Unit]
+Description=engineerfamily VPS health tick
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 /srv/engineerfamily-prod/scripts/vps/health.py tick
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=20min
