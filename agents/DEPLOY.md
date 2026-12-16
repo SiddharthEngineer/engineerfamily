@@ -288,11 +288,12 @@ Setup, once, by the owner (`scripts/review-runner-setup.sh --help`; agents never
 3. `sudo -iu ghrunner codex login --device-auth`: sign Codex in with ChatGPT.
 4. `sudo -iu ghrunner claude setup-token`, then `sudo scripts/review-runner-setup.sh save-claude-token` and paste the
    token (saved to `~ghrunner/.config/ef-review/env`, mode 600; the driver refuses a looser file).
-5. `scripts/review-runner-setup.sh repo-settings SiddharthEngineer/engineerfamily` (no sudo; `gh` as the owner):
-   outside contributors' workflows need approval, default `GITHUB_TOKEN` read-only.
-6. `sudo scripts/review-runner-setup.sh install SiddharthEngineer/engineerfamily`: one runner per repo (a personal
-   account can't share one), registered with `gh api -X POST repos/<repo>/actions/runners/registration-token`, labels
-   `self-hosted,ef-review`, a systemd service each. Add child repos to the same command when they get a review workflow.
+5. On the PC (the VPS's `gh` isn't a repo admin): `bash scripts/review-runner-setup.sh repo-settings
+   SiddharthEngineer/engineerfamily`: outside contributors' workflows need approval, default `GITHUB_TOKEN` read-only.
+6. On the PC, one repo per call: `gh api -X POST repos/SiddharthEngineer/engineerfamily/actions/runners/registration-token
+   --jq .token | ssh vps 'sudo bash ~/src/engineerfamily/scripts/review-runner-setup.sh install SiddharthEngineer/engineerfamily'`.
+   One runner per repo (a personal account can't share one), labels `self-hosted,ef-review`, a systemd service each;
+   the token goes over stdin, never on screen. Repeat for a child repo when it gets a review workflow.
 7. `sudo scripts/review-runner-setup.sh check`: every line PASS.
 8. Delete the old `CLAUDE_CODE_OAUTH_TOKEN` repo secret: `gh secret delete CLAUDE_CODE_OAUTH_TOKEN --repo SiddharthEngineer/engineerfamily`.
 

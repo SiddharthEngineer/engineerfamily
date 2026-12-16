@@ -8,12 +8,16 @@
 #   sudo -iu ghrunner codex login --device-auth                  # the owner signs Codex in (ChatGPT)
 #   sudo -iu ghrunner claude setup-token                         # the owner copies the token it prints, then:
 #   sudo scripts/review-runner-setup.sh save-claude-token        # paste it (not echoed); ~ghrunner/.config/ef-review/env, 600
-#   scripts/review-runner-setup.sh repo-settings <owner/repo>... # no sudo (gh as the owner): workflow approval, read token
-#   sudo scripts/review-runner-setup.sh install <owner/repo>...  # one runner service per repo, labels ef-review
+#   scripts/review-runner-setup.sh repo-settings <owner/repo>... # no sudo, on a machine whose gh is a repo admin (the PC)
+#   gh api -X POST repos/<owner/repo>/actions/runners/registration-token --jq .token |   # on the PC, then:
+#     ssh vps 'sudo bash ~/src/engineerfamily/scripts/review-runner-setup.sh install <owner/repo>'
 #   sudo scripts/review-runner-setup.sh check                    # prove the isolation and the sign-ins
 #
-# A personal account can't share a runner between repos, so `install` registers one runner per repo, each in
-# ~ghrunner/runners/<repo>, all with the labels self-hosted,ef-review. Safe to run again.
+# repo-settings and the runner registration token need admin on the repo, which the VPS's gh token doesn't have, so
+# both come from the PC; `install` reads the token from stdin (never argv or the screen), else asks the VPS's gh.
+# A personal account can't share a runner between repos, so `install` registers one runner per repo (one repo per call
+# when the token comes on stdin), each in ~ghrunner/runners/<repo>, all with the labels self-hosted,ef-review.
+# Safe to run again.
 set -euo pipefail
 
 RUNNER_USER=ghrunner
@@ -89,6 +93,11 @@ cmd_install() {
     need_root
     [ $# -gt 0 ] || die "usage: sudo $0 install <owner/repo>..."
     id "$RUNNER_USER" >/dev/null 2>&1 || die "run '$0 user' first"
+    local piped=
+    if [ ! -t 0 ]; then
+        [ $# -eq 1 ] || die "a piped registration token is for one repo; run install once per repo"
+        read -r piped || true
+    fi
     local version=${RUNNER_VERSION:-$(latest_runner_version)}
     [ -n "$version" ] || die "could not find the actions/runner version; set RUNNER_VERSION"
     local tarball=$RUNNER_HOME/runners/actions-runner-linux-x64-$version.tar.gz
@@ -100,8 +109,9 @@ cmd_install() {
         if [ -f "$dir/.runner" ]; then echo "$repo: runner already registered in $dir"; continue; fi
         sudo -u "$RUNNER_USER" mkdir -p "$dir"
         sudo -u "$RUNNER_USER" tar -xzf "$tarball" -C "$dir"
-        local token
-        token=$(owner_gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token)
+        local token=$piped
+        [ -n "$token" ] || token=$(owner_gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token) ||
+            die "no registration token: pipe one from the PC (see --help); the VPS's gh is not a repo admin"
         (cd "$dir" && sudo -u "$RUNNER_USER" ./config.sh --unattended --replace \
             --url "https://github.com/$repo" --token "$token" \
             --name "ef-review-$(hostname -s)-$name" --labels ef-review --work _work)
