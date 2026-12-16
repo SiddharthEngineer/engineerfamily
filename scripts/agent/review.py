@@ -66,7 +66,6 @@ TIMEOUT = int(os.environ.get("EF_REVIEW_TIMEOUT", "1500"))  # seconds per agent
 BODY_LIMIT = 20000
 SCRATCH_PREFIX = ".ef-review-"  # each run's own scratch dir inside the PR checkout (both agents can read it)
 CHILD_PATH = re.compile(r"^\.ef-review-[^/]+/children/")
-DIFF_LIMIT = 400_000  # bytes of child diff handed to the agents; the rest is cut with a note
 PINS_LABEL = "release-pins"
 CHILD_URL = "https://github.com/{repo}"  # public child repos; tests point it at a local path
 
@@ -373,10 +372,9 @@ def fetch_children(scratch: Path, moves: list[tuple[str, str, str | None, str]])
             warnings.append(f"{name} {old or '(new)'} -> {new}: could not fetch ({e})")
             continue
         rmtree(dest / ".git")
-        if len(text) > DIFF_LIMIT:
-            text = text[:DIFF_LIMIT] + f"\n\n[cut at {DIFF_LIMIT} bytes: read the rest in the source folder]\n"
+        # Never cut: deleted lines exist only here (the source folder is the new tag). Agents read it in parts.
         (root / f"{name}.diff").write_text(text)
-        lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{rel}/{name}.diff`; source at "
+        lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{rel}/{name}.diff` ({len(text) // 1000} KB, the whole diff: read big ones in parts); source at "
                      f"{new}: `{rel}/{name}/`.")
     section = ["", "This PR moves child repo pins in components.toml, so it ships their code to prod. Review that code",
                "too, with the same P0/P1 bar and the child's own AGENTS.md or CLAUDE.md (in its source folder) for its",
@@ -499,7 +497,7 @@ def review_body(agent: str, result: dict, inline: bool) -> str:
     shown = [f for f in result["findings"] if not is_child(f) and inline]
     if listed:
         lines += ["", "### Findings"]
-        lines += [f"- **{f['severity']}** `{CHILD_PATH.sub("", f['path'])}:{f['line']}`: {f['body'].strip()}"
+        lines += [f"- **{f['severity']}** `{CHILD_PATH.sub('', f['path'])}:{f['line']}`: {f['body'].strip()}"
                   for f in listed]
     if shown:
         lines += ["", "### Findings (inline)"]

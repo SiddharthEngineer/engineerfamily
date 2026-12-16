@@ -403,6 +403,19 @@ class Children(unittest.TestCase):
         prompt = review.build_prompt("o/site", 1, "t", "main", "", section)
         self.assertIn("moves child repo pins", prompt)
 
+    def test_big_diff_is_never_cut(self) -> None:
+        child = self.root / "o" / "kid"
+        (child / "big.txt").write_text("".join(f"line {n}\n" for n in range(60000)))
+        sh("add", ".", cwd=child); sh("commit", "-qm", "big", cwd=child); sh("tag", "v1.1.5", cwd=child)
+        (child / "big.txt").unlink()  # a deletion far past the first 400 KB
+        sh("commit", "-qam", "drop big", cwd=child); sh("tag", "v1.2.0", cwd=child)
+        scratch = review.make_scratch(self.site)
+        _, warnings = review.fetch_children(scratch, [("kid", "o/kid", "v1.1.5", "v1.2.0")])
+        diff = (scratch / "children/kid.diff").read_text()
+        self.assertEqual(warnings, [])
+        self.assertGreater(len(diff), 400_000)
+        self.assertIn("-line 59999", diff)
+
     def test_unfetchable_child_is_a_warning(self) -> None:
         section, warnings = review.fetch_children(review.make_scratch(self.site), [("kid", "o/missing", "v1.0.0", "v1.1.0")])
         self.assertEqual(len(warnings), 1)
