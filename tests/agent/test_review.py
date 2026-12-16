@@ -192,11 +192,20 @@ class Main(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.moves: list = []
         self.child_warnings: list[str] = []
-        for name, fn in (("diff_base", lambda *a: "b" * 40), ("pin_moves", lambda *a: self.moves),
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        for name, fn in (("diff_base", lambda *a: "b" * 40), ("pin_moves", self.fake_moves),
+                         ("make_scratch", lambda *a: Path(scratch.name) / ".ef-review-x"),
+                         ("rmtree", lambda *a: None),
                          ("fetch_children", lambda *a: ("", self.child_warnings))):
             p = mock.patch.object(review, name, side_effect=fn)
             p.start()
             self.addCleanup(p.stop)
+
+    def fake_moves(self, *a):
+        if isinstance(self.moves, Exception):
+            raise self.moves
+        return self.moves
 
     def gh(self, *args, input=None, check=True):
         self.calls.append(list(args))
@@ -279,6 +288,7 @@ class Main(unittest.TestCase):
         self.assertNotIn("review-ok", self.labels)
 
     def test_unfetched_child_blocks_review_ok(self) -> None:
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
         self.child_warnings = ["kid v1.0.0 -> v1.1.0: could not fetch (gone)"]
         code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
         self.assertEqual(code, 1)
@@ -288,14 +298,22 @@ class Main(unittest.TestCase):
 
     def test_unfetched_child_on_release_pins_is_a_warning(self) -> None:
         self.labels = {"release-pins"}
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
         self.child_warnings = ["kid: could not fetch"]
         code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
         self.assertEqual(code, 0)
         self.assertIn("::warning::kid: could not fetch", out)
         self.assertNotIn("review-ok", self.labels)
 
+    def test_unknown_pin_moves_block_review_ok(self) -> None:
+        self.moves = RuntimeError("components.toml at HEAD does not parse")
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 1)
+        self.assertIn("::error::could not tell which child pins this PR moves", out)
+        self.assertNotIn("review-ok", self.labels)
+
     def test_child_findings_go_in_the_body(self) -> None:
-        child = {"path": ".ef-review/children/wordle/app.py", "line": 9, "severity": "P0", "body": "drops scores"}
+        child = {"path": ".ef-review-x1y2/children/wordle/app.py", "line": 9, "severity": "P0", "body": "drops scores"}
         result = {**BAD, "findings": [*BAD["findings"], child]}
         code, _ = self.run_main({"claude": lambda *a: result, "codex": lambda *a: GOOD})
         self.assertEqual(code, 0)
@@ -357,21 +375,36 @@ class Children(unittest.TestCase):
     def test_pin_moves(self) -> None:
         self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")), [("kid", "o/kid", "v1.0.0", "v1.1.0")])
 
+    def test_pin_moves_raises_when_it_cannot_tell(self) -> None:
+        with self.assertRaises(RuntimeError):
+            review.pin_moves(self.site, None)  # no base found
+        (self.site / "components.toml").write_text("[kid\n")
+        sh("commit", "-qam", "broken", cwd=self.site)
+        with self.assertRaises(RuntimeError):
+            review.pin_moves(self.site, review.diff_base(self.site, "main"))
+
     def test_fetch_children(self) -> None:
-        section, warnings = review.fetch_children(self.site, review.pin_moves(self.site, review.diff_base(self.site, "main")))
+        mine = self.site / ".ef-review"  # someone else's files in the checkout: never touched
+        mine.mkdir()
+        (mine / "notes.txt").write_text("keep")
+        scratch = review.make_scratch(self.site)
+        self.assertTrue(scratch.name.startswith(".ef-review-"))
+        section, warnings = review.fetch_children(scratch, review.pin_moves(self.site, review.diff_base(self.site, "main")))
         self.assertEqual(warnings, [])
-        diff = (self.site / ".ef-review/children/kid.diff").read_text()
+        diff = (scratch / "children/kid.diff").read_text()
         self.assertIn("bump x", diff)
         self.assertIn("+x = 2", diff)
-        self.assertEqual((self.site / ".ef-review/children/kid/app.py").read_text(), "x = 2\n")
-        self.assertFalse((self.site / ".ef-review/children/kid/.git").exists())
-        self.assertIn(".ef-review/children/kid.diff", section)
-        self.assertNotIn(".ef-review", sh("status", "--porcelain", cwd=self.site))  # excluded, never in git diff
+        self.assertEqual((scratch / "children/kid/app.py").read_text(), "x = 2\n")
+        self.assertFalse((scratch / "children/kid/.git").exists())
+        self.assertIn(f"{scratch.name}/children/kid.diff", section)
+        self.assertNotIn(scratch.name, sh("status", "--porcelain", cwd=self.site))  # excluded, never in git diff
+        review.rmtree(scratch)
+        self.assertEqual((mine / "notes.txt").read_text(), "keep")
         prompt = review.build_prompt("o/site", 1, "t", "main", "", section)
         self.assertIn("moves child repo pins", prompt)
 
     def test_unfetchable_child_is_a_warning(self) -> None:
-        section, warnings = review.fetch_children(self.site, [("kid", "o/missing", "v1.0.0", "v1.1.0")])
+        section, warnings = review.fetch_children(review.make_scratch(self.site), [("kid", "o/missing", "v1.0.0", "v1.1.0")])
         self.assertEqual(len(warnings), 1)
         self.assertIn("was not reviewed", section)
 

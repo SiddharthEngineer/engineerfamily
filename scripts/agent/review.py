@@ -64,7 +64,8 @@ ENV_KEEP = ("HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TERM", "TMPDIR
 ENV_FILE = Path.home() / ".config" / "ef-review" / "env"
 TIMEOUT = int(os.environ.get("EF_REVIEW_TIMEOUT", "1500"))  # seconds per agent
 BODY_LIMIT = 20000
-CHILDREN = Path(".ef-review") / "children"  # inside the PR checkout, so both agents can read it
+SCRATCH_PREFIX = ".ef-review-"  # each run's own scratch dir inside the PR checkout (both agents can read it)
+CHILD_PATH = re.compile(r"^\.ef-review-[^/]+/children/")
 DIFF_LIMIT = 400_000  # bytes of child diff handed to the agents; the rest is cut with a note
 PINS_LABEL = "release-pins"
 CHILD_URL = "https://github.com/{repo}"  # public child repos; tests point it at a local path
@@ -287,10 +288,16 @@ def rmtree(path: Path) -> None:
 
 
 def components_at(workdir: Path, ref: str) -> dict:
+    """components.toml at <ref>: {} when the file isn't there; raises RuntimeError when it can't be read or parsed."""
+    if subprocess.run(["git", "cat-file", "-e", f"{ref}:components.toml"], cwd=workdir,
+                      capture_output=True).returncode != 0:
+        if subprocess.run(["git", "cat-file", "-e", f"{ref}^{{commit}}"], cwd=workdir, capture_output=True).returncode:
+            raise RuntimeError(f"no commit {ref}")
+        return {}
     try:
         data = tomllib.loads(git("show", f"{ref}:components.toml", cwd=workdir))
-    except (RuntimeError, tomllib.TOMLDecodeError):
-        return {}
+    except tomllib.TOMLDecodeError as e:
+        raise RuntimeError(f"components.toml at {ref} does not parse: {e}") from e
     return {k: v for k, v in data.items() if isinstance(v, dict)}
 
 
@@ -312,9 +319,10 @@ def diff_base(workdir: Path, base: str) -> str | None:
 
 
 def pin_moves(workdir: Path, base_sha: str | None) -> list[tuple[str, str, str | None, str]]:
-    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes since <base_sha>."""
+    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes since <base_sha>. Raises
+    RuntimeError when that can't be worked out, so a moved child is never silently left unreviewed."""
     if not base_sha:
-        return []
+        raise RuntimeError("could not find the commit the PR is measured from")
     old, new = components_at(workdir, base_sha), components_at(workdir, "HEAD")
     moves = []
     for name, comp in new.items():
@@ -325,17 +333,24 @@ def pin_moves(workdir: Path, base_sha: str | None) -> list[tuple[str, str, str |
     return moves
 
 
-def fetch_children(workdir: Path, moves: list[tuple[str, str, str | None, str]]) -> tuple[str, list[str]]:
-    """Clone each moved child at its new tag and write its diff; returns (the prompt section, warnings)."""
+def make_scratch(workdir: Path) -> Path:
+    """A new dir of this run's own inside the checkout (so the agents can read it, and git status never shows it).
+    Only this run deletes it; nothing else in the checkout is touched."""
+    exclude = workdir / ".git" / "info" / "exclude"
+    if exclude.parent.is_dir() and f"/{SCRATCH_PREFIX}*/" not in (exclude.read_text() if exclude.exists() else ""):
+        with exclude.open("a") as f:
+            f.write(f"\n/{SCRATCH_PREFIX}*/\n")
+    return Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=workdir))
+
+
+def fetch_children(scratch: Path, moves: list[tuple[str, str, str | None, str]]) -> tuple[str, list[str]]:
+    """Clone each moved child at its new tag into <scratch>/children and write its diff; returns (the prompt
+    section, warnings)."""
     if not moves:
         return "", []
-    root = workdir / CHILDREN
-    rmtree(workdir / CHILDREN.parent)
-    root.mkdir(parents=True)
-    exclude = workdir / ".git" / "info" / "exclude"
-    if exclude.parent.is_dir() and ".ef-review/" not in (exclude.read_text() if exclude.exists() else ""):
-        with exclude.open("a") as f:
-            f.write("\n.ef-review/\n")
+    workdir, rel = scratch.parent, f"{scratch.name}/children"
+    root = scratch / "children"
+    root.mkdir()
     lines, warnings = [], []
     for name, repo, old, new in moves:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[a-z][a-z0-9-]*", name):
@@ -361,12 +376,12 @@ def fetch_children(workdir: Path, moves: list[tuple[str, str, str | None, str]])
         if len(text) > DIFF_LIMIT:
             text = text[:DIFF_LIMIT] + f"\n\n[cut at {DIFF_LIMIT} bytes: read the rest in the source folder]\n"
         (root / f"{name}.diff").write_text(text)
-        lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{CHILDREN.as_posix()}/{name}.diff`; source at "
-                     f"{new}: `{CHILDREN.as_posix()}/{name}/`.")
+        lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{rel}/{name}.diff`; source at "
+                     f"{new}: `{rel}/{name}/`.")
     section = ["", "This PR moves child repo pins in components.toml, so it ships their code to prod. Review that code",
                "too, with the same P0/P1 bar and the child's own AGENTS.md or CLAUDE.md (in its source folder) for its",
                "rules. Start with each .diff file (commit log, files, diff), then read the changed files around it.",
-               f"For a finding in child code, set `path` to `{CHILDREN.as_posix()}/<name>/<file>` and `line` to the line in the new",
+               f"For a finding in child code, set `path` to `{rel}/<name>/<file>` and `line` to the line in the new",
                "tag's file. Name each child you reviewed in the summary.", *lines]
     if warnings:
         section += ["Could not be fetched (say so in the summary; their code was not reviewed):",
@@ -473,7 +488,7 @@ def overall(labels: set[str], requested: tuple[str, ...], failed: set[str]) -> s
 
 
 def is_child(finding: dict) -> bool:
-    return finding["path"].startswith(f"{CHILDREN.as_posix()}/")
+    return CHILD_PATH.match(finding["path"]) is not None
 
 
 def review_body(agent: str, result: dict, inline: bool) -> str:
@@ -484,7 +499,7 @@ def review_body(agent: str, result: dict, inline: bool) -> str:
     shown = [f for f in result["findings"] if not is_child(f) and inline]
     if listed:
         lines += ["", "### Findings"]
-        lines += [f"- **{f['severity']}** `{f['path'].removeprefix(f'{CHILDREN.as_posix()}/')}:{f['line']}`: {f['body'].strip()}"
+        lines += [f"- **{f['severity']}** `{CHILD_PATH.sub("", f['path'])}:{f['line']}`: {f['body'].strip()}"
                   for f in listed]
     if shown:
         lines += ["", "### Findings (inline)"]
@@ -572,23 +587,34 @@ def main(argv: list[str] | None = None) -> int:
 
     base = info.get("baseRefName") or "main"
     base_sha = diff_base(workdir, base)
-    moves = pin_moves(workdir, base_sha)
-    children, warnings = fetch_children(workdir, moves)
-    for name, _, old, new in moves:
-        print(f"child {name}: {old or 'new'} -> {new}")
-    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children, base_sha)
+    warnings: list[str] = []
+    try:
+        moves = pin_moves(workdir, base_sha)
+    except RuntimeError as e:
+        moves = []
+        warnings.append(f"could not tell which child pins this PR moves: {e}")
     results: dict[str, dict] = {}
     failed: dict[str, str] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:
-        futures = {pool.submit(review_with, a, prompt, workdir): a for a in agents}
-        for fut in concurrent.futures.as_completed(futures):
-            agent = futures[fut]
-            try:
-                results[agent] = fut.result()
-            except ReviewError as e:
-                failed[agent] = str(e)
-            except Exception as e:  # noqa: BLE001 - a crash is a failed review, never a pass
-                failed[agent] = f"driver error: {type(e).__name__}"
+    scratch = make_scratch(workdir) if moves else None
+    try:
+        children, child_warnings = fetch_children(scratch, moves) if scratch else ("", [])
+        warnings += child_warnings
+        for name, _, old, new in moves:
+            print(f"child {name}: {old or 'new'} -> {new}")
+        prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children, base_sha)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:
+            futures = {pool.submit(review_with, a, prompt, workdir): a for a in agents}
+            for fut in concurrent.futures.as_completed(futures):
+                agent = futures[fut]
+                try:
+                    results[agent] = fut.result()
+                except ReviewError as e:
+                    failed[agent] = str(e)
+                except Exception as e:  # noqa: BLE001 - a crash is a failed review, never a pass
+                    failed[agent] = f"driver error: {type(e).__name__}"
+    finally:
+        if scratch:
+            rmtree(scratch)
 
     for agent in agents:
         if agent not in results:
@@ -606,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.dry_run:
         labels = pr_info(args.repo, args.pr)["labels"]
-        # A moved child that could not be fetched was never reviewed: the review is incomplete, never review-ok.
+        # A moved child that couldn't be found or fetched was never reviewed: the review is incomplete, never review-ok.
         verdict = overall(labels, agents, set(failed) | ({"children"} if warnings else set()))
         stale = set(OVERALL) - {verdict} if verdict else {"review-ok"}
         remove_labels(args.repo, args.pr, stale & labels)
