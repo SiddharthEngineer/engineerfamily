@@ -77,7 +77,7 @@ case "$1 $2" in
     "run list") if [[ " $* " == *" --event "* ]]; then echo 42; else echo 41; fi ;;
     "pr create") arg --head "$@" >"$CALLS.head"; echo "https://github.com/SiddharthEngineer/engineerfamily/pull/99" ;;
     "pr checks")
-        if [[ " $* " == *" workflow"* ]]; then [ -z "${FAKE_CI_RED:-}" ] || echo validate
+        if [[ " $* " == *",workflow,"* ]]; then [ -z "${FAKE_CI_RED:-}" ] || echo validate
         elif [[ " $* " == *" --json "* ]]; then echo 1
         elif [ -n "${FAKE_CI_RED:-}${FAKE_REVIEW_RED:-}" ]; then exit 1; fi ;;
     "pr merge")
