@@ -17,8 +17,7 @@ target operates on the VPS `/srv` checkouts. Check connectivity and refresh the 
 ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'git -C ~/src/engineerfamily pull --ff-only && make -C ~/src/engineerfamily preprod-ps'
 ```
 
-On the VPS, omit the SSH wrapper. For the skills pilot before E19 merges, use the separate checkout documented in
-[the deploy runbook](../../../agents/DEPLOY.md#skills-pilot-before-e19-merges) for every `make -C` below.
+On the VPS, omit the SSH wrapper.
 
 ## status
 1. `ssh vps 'cd ~/src/engineerfamily && make preprod-ps && git -C /srv/engineerfamily-preprod log -1 --format="%h %D %s" && cat /srv/engineerfamily-preprod/services/shared/version.json 2>/dev/null'`

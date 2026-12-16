@@ -27,6 +27,17 @@ jobs:
       issues: write
       id-token: write
     steps:
+      # Without the secret, claude-code-action skips itself and the job still goes green, so a PR looks reviewed when
+      # it isn't. Fail instead.
+      - name: Require the Claude token
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set, so this PR was not reviewed. Run 'claude setup-token' and add it as a repo secret."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

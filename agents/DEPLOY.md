@@ -85,23 +85,10 @@ recreates nginx. Push first, because it deploys what is on GitHub.
 
 #### Browser QC for a release batch
 
-##### Skills pilot before E19 merges
-
-Open the `ef-agent-skills` checkout in the desktop app and run its repo-local `/qc release <tag>` skill. The VPS uses
-the `agents/skills-workflow` checkout at `~/src/ef-agent-skills` for all QC Make targets during the pilot. Refresh
-that checkout with `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'git -C ~/src/ef-agent-skills pull --ff-only'`.
-Keep the production tooling checkout at `~/src/engineerfamily` on `main`.
-
-Once the pinned batch passes browser QC, write its receipt where the current gate can read it. Replace the example URL
-with the QC report URL and run these commands from the desktop shell before taking preprod down:
-
-```sh
-ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'EF_STATE="${AGENT_RUNNER_STATE:-$HOME/.local/state/agent-runner}" make -C ~/src/ef-agent-skills qc-approve v=v1.9.0 report="https://github.com/SiddharthEngineer/engineerfamily/issues/123"'
-ssh -o BatchMode=yes -o ConnectTimeout=8 vps '~/.local/bin/agent-runner qc --verify-release v1.9.0'
-```
-
-After E19 merges and the VPS `~/src/engineerfamily` checkout is updated, use that checkout and `make qc-approve`
-and `make qc-verify` with their default state directory. The new verifier also reads receipts saved during the pilot.
+Run `/qc release <tag>` from the desktop app. It deploys the pinned batch over `ssh vps`, tests it, and after a pass
+runs `make qc-approve v=<tag> report=<issue url>` and `make qc-verify v=<tag>` in `~/src/engineerfamily` on the VPS.
+Receipts live in `~/.local/state/engineerfamily/qc/`; the verifier also reads the ones the E19 pilot wrote to
+`~/.local/state/agent-runner/qc/` (v1.9.0).
 
 ##### Release batch steps
 

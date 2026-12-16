@@ -85,14 +85,12 @@ verdict and link.
 ## 5. Release batches (before prod)
 `make prod-release` deploys only a site tag whose exact pinned batch passed browser QC.
 1. `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'make -C ~/src/engineerfamily prod-changes v=<tag>'` previews the batch.
-   Use the pilot checkout in the [deploy runbook](../../../agents/DEPLOY.md#skills-pilot-before-e19-merges) if E19 is still
-   open. Read the PRs the preview lists and their QC comments
+   Read the PRs the preview lists and their QC comments
    (steps that already passed on a PR need only a smoke check here, unless the pins changed underneath them).
 2. Deploy over SSH using `/preprod` and `make preprod-deploy ref=<tag> pinned=1`. Record all four deployed commits.
 3. Test as in §3. Recheck the deployed commits before reporting. Report on an issue titled `Release QC vX.Y.Z`
    with the label `release-qc`. Use the same table and add a **Batch** line listing every repo's commit.
 4. **Approve** only if every step passed or is `left_for_you`. Before taking preprod down, run `make qc-approve
-   v=<tag> report=<issue url>` and then `make qc-verify v=<tag>` over SSH. During the pilot, use the runbook's receipt
-   commands so the current production gate sees the approval. Close the issue after verification succeeds.
+   v=<tag> report=<issue url>` and then `make qc-verify v=<tag>` over SSH. Close the issue after verification succeeds.
 5. Use `/preprod down` over SSH after a pass, failure or blocker. For an approved batch, tell the owner to ship with
    `make prod-release v=<tag>`.
