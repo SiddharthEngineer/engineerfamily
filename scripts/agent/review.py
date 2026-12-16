@@ -268,7 +268,8 @@ def build_prompt(repo: str, pr: int, title: str, base: str, body: str, children:
 # --- child repos whose pins the PR moves -------------------------------------------------------------------------
 
 def git(*args: str, cwd: Path, timeout: int = 300) -> str:
-    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    # Diffs can hold bytes that aren't UTF-8 (any text file may): replace them rather than abort the review.
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
     if p.returncode != 0:
         raise RuntimeError(f"git {args[0]} failed: {(p.stderr.strip().splitlines() or ['?'])[-1][:200]}")
     return p.stdout
@@ -318,16 +319,21 @@ def diff_base(workdir: Path, base: str) -> str | None:
 
 
 def pin_moves(workdir: Path, base_sha: str | None) -> list[tuple[str, str, str | None, str]]:
-    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes since <base_sha>. Raises
-    RuntimeError when that can't be worked out, so a moved child is never silently left unreviewed."""
+    """(name, repo, old tag or None, new tag) for each components.toml pin the PR changes since <base_sha>: a new tag,
+    or a new repo (then old is None: the replacement repo is reviewed as new source, never diffed against a tag of the
+    old repo). Raises RuntimeError when that can't be worked out, so a moved child is never silently left unreviewed."""
     if not base_sha:
         raise RuntimeError("could not find the commit the PR is measured from")
     old, new = components_at(workdir, base_sha), components_at(workdir, "HEAD")
     moves = []
     for name, comp in new.items():
         tag, repo = comp.get("tag"), comp.get("repo")
-        before = (old.get(name) or {}).get("tag")
-        if isinstance(tag, str) and isinstance(repo, str) and tag != before:
+        before, before_repo = (old.get(name) or {}).get("tag"), (old.get(name) or {}).get("repo")
+        if not (isinstance(tag, str) and isinstance(repo, str)):
+            continue
+        if repo != before_repo:
+            moves.append((name, repo, None, tag))
+        elif tag != before:
             moves.append((name, repo, before if isinstance(before, str) else None, tag))
     return moves
 
@@ -373,7 +379,7 @@ def fetch_children(scratch: Path, moves: list[tuple[str, str, str | None, str]])
             continue
         rmtree(dest / ".git")
         # Never cut: deleted lines exist only here (the source folder is the new tag). Agents read it in parts.
-        (root / f"{name}.diff").write_text(text)
+        (root / f"{name}.diff").write_text(text, encoding="utf-8")
         lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{rel}/{name}.diff` ({len(text) // 1000} KB, the whole diff: read big ones in parts); source at "
                      f"{new}: `{rel}/{name}/`.")
     section = ["", "This PR moves child repo pins in components.toml, so it ships their code to prod. Review that code",

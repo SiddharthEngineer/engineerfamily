@@ -383,6 +383,23 @@ class Children(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             review.pin_moves(self.site, review.diff_base(self.site, "main"))
 
+    def test_repo_swap_is_reviewed_as_new_source(self) -> None:
+        pins = '[kid]\nrepo = "o/other"\ntag = "{}"\nservice = "kid"\n\n[same]\nrepo = "o/same"\ntag = "v2.0.0"\nservice = "s"\n'
+        for tag in ("v1.0.0", "v3.0.0"):  # same tag as main, then a new one: never diffed against the old repo's tag
+            (self.site / "components.toml").write_text(pins.format(tag))
+            sh("commit", "-qam", f"swap repo {tag}", cwd=self.site)
+            self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")),
+                             [("kid", "o/other", None, tag)])
+
+    def test_child_diff_with_invalid_utf8(self) -> None:
+        child = self.root / "o" / "kid"
+        (child / "latin1.txt").write_bytes(b"caf\xe9\n")
+        sh("add", ".", cwd=child); sh("commit", "-qm", "latin-1 file", cwd=child); sh("tag", "v1.3.0", cwd=child)
+        scratch = review.make_scratch(self.site)
+        _, warnings = review.fetch_children(scratch, [("kid", "o/kid", "v1.1.0", "v1.3.0")])
+        self.assertEqual(warnings, [])
+        self.assertIn("+caf\ufffd", (scratch / "children/kid.diff").read_text(encoding="utf-8"))
+
     def test_fetch_children(self) -> None:
         mine = self.site / ".ef-review"  # someone else's files in the checkout: never touched
         mine.mkdir()
