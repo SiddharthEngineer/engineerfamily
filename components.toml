@@ -15,5 +15,5 @@ service = "wordle"
 # Xmas Wishlists. Its checkouts are /srv/xmas-gifts-<env> and its runner repo is xmas-gifts (not the component name).
 [wishlists]
 repo = "SiddharthEngineer/xmas-gifts"
-tag = "v0.3.9"
+tag = "v0.3.11"
 service = "wishlists"
