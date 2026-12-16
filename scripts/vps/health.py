@@ -481,9 +481,10 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
     try:
         out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=960)
         ok = out.returncode == 0 and answer.read_text().strip() != ""
-        error = "" if ok else (out.stderr or out.stdout).strip()[-300:]
+        # Never Codex's own output: it can hold process arguments and command output, and health.log isn't private.
+        error = "" if ok else f"codex exit {out.returncode}" + (", empty reply" if out.returncode == 0 else "")
     except (OSError, subprocess.SubprocessError) as exc:
-        ok, error = False, str(exc)[:300]
+        ok, error = False, type(exc).__name__
     if not ok:
         answer.unlink(missing_ok=True)
         log({"rule": "diagnosis-failed", "error": error})

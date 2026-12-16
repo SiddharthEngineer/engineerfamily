@@ -164,6 +164,17 @@ class Receipt(GitTestCase):
         with mock.patch.dict(os.environ, {"EF_QC_APPROVERS": "SiddharthEngineer, someone-else"}):
             self.assertEqual(self.cli("verify", "v2.1.0")[0], 0)
 
+    def test_skip_after_a_moved_child_tag_is_recorded(self):
+        self.approved()
+        self.commit("Wordle", "three", "v1.2.0")  # Wordle's v1.1.0 moves after QC: the approval no longer fits
+        self.git(self.work["Wordle"], "tag", "-f", "-a", "v1.1.0", "-m", "moved")
+        self.git(self.work["Wordle"], "push", "-q", "-f", "origin", "refs/tags/v1.1.0")
+        code, out = self.cli("skip", "v2.1.0")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("already passed", out)
+        self.assertEqual(self.status("v2.1.0")["state"], "failure")
+        self.assertEqual(self.cli("skipped", "v2.1.0")[0], 0)
+
     def test_approve_and_skip_fail_as_another_account(self):
         self.poster = "some-app[bot]"
         self.stage("v2.1.0", "v1.1.0")

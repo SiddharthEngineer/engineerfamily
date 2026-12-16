@@ -180,10 +180,11 @@ def approve(tag: str, report: str | None) -> int:
 
 def skip(tag: str) -> int:
     check_tag(tag)
-    sha = resolve(site_clone(), "engineerfamily", "origin", tag)
+    expected = expected_commits(site_clone(), tag, f"refs/tags/{tag}")
+    sha = expected["engineerfamily"]
     st = latest_status(sha)
-    if st and st["state"] == "success":
-        print(f"{tag} already passed browser QC; that approval stays")
+    if st and st["state"] == "success" and st.get("description") == f"{PASSED}{batch_digest(expected)}":
+        print(f"{tag} already passed browser QC for this exact batch; that approval stays")
         return 0
     post_status(sha, "failure", SKIPPED)
     print(f"recorded: {tag} ships without browser QC ({CONTEXT} status on {repo()}@{sha[:12]})")

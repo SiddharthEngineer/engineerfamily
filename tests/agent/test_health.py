@@ -230,7 +230,13 @@ class Diagnose(unittest.TestCase):
 
     def test_failure_and_no_codex(self) -> None:
         self.rc = 1
-        self.assertIsNone(self.run_diagnose({}))
+        with mock.patch.object(health.subprocess, "run", lambda argv, **kw: mock.Mock(
+                returncode=1, stdout="ps: --token=s3cret-value", stderr="Authorization: Bearer s3cret-value")):
+            self.assertIsNone(self.run_diagnose({}))
+        log = (self.state_dir / "health.log").read_text()
+        self.assertIn("codex exit 1", log)
+        self.assertNotIn("s3cret", log)  # Codex's output never reaches the (non-private) log
+        self.assertIsNone(self.run_diagnose({}, force=True))
         self.assertEqual(list((self.state_dir / "diagnoses").glob("*.md")), [])  # no empty report left behind
         with mock.patch.object(health.shutil, "which", lambda name: None):
             self.assertIsNone(self.run_diagnose({}))
