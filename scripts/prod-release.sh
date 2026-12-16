@@ -5,7 +5,7 @@
 #
 #   PROD='docker compose -p engineerfamily …' [GH=gh] scripts/prod-release.sh [--dry-run] [--skip-qc] [vX.Y.Z]
 #
-# --skip-qc (the `fast` route) ships without a browser QC receipt: with no vX.Y.Z it also deploys the candidate (or the
+# --skip-qc (the `fast` route) ships without a browser QC approval: with no vX.Y.Z it also deploys the candidate (or the
 # newest tag) instead of stopping for QC, and it records the skip (qc_receipt.py skip <tag>) before deploying.
 #
 # 1. scripts/agent/versions.py sync for engineerfamily, strelitzia, wordle and xmas-gifts (exit 3 or 4: stop, see ROADMAP M4).

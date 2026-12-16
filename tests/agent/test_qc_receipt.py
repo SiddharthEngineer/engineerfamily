@@ -1,5 +1,6 @@
-"""scripts/agent/qc_receipt.py: approve records exactly what preprod runs; verify accepts only a receipt whose commits
-equal the site tag and every pin (as agent-runner's qc --verify-release). GitHub is temp bare repos via insteadOf."""
+"""scripts/agent/qc_receipt.py: approve records exactly what preprod runs as a `qc/release` commit status on the tag's
+commit; verify accepts only an approval whose child commits equal every pin. Git remotes are temp bare repos via
+insteadOf; the status API is an in-memory fake of `gh api`."""
 
 from __future__ import annotations
 
@@ -7,7 +8,6 @@ import contextlib
 import io
 import json
 import os
-import stat
 from unittest import mock
 
 from helpers import GitTestCase
@@ -41,15 +41,29 @@ class Receipt(GitTestCase):
         self.commit("engineerfamily", "site two", "v2.1.0")
         self.site = self.tmp / "dev-ef"
         self.sh("git", "clone", "-q", "https://github.com/SiddharthEngineer/engineerfamily.git", str(self.site))
-        env = {"EF_STATE": str(self.tmp / "state"), "AGENT_RUNNER_STATE": str(self.tmp / "old-state"),
-               "EF_CLONE_ENGINEERFAMILY": str(self.site)}
+        env = {"EF_CLONE_ENGINEERFAMILY": str(self.site)}
         for name, var in ENV.items():
             path = self.tmp / f"{name}-preprod"
             self.sh("git", "clone", "-q", f"https://github.com/SiddharthEngineer/{name}.git", str(path))
             env[var] = str(path)
-        patch = mock.patch.dict(os.environ, env)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.statuses: dict[str, list[dict]] = {}  # sha -> statuses, newest first (as GitHub lists them)
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(qc_receipt, "gh_api", self.fake_api)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def fake_api(self, *args: str) -> str:
+        if args[:2] == ("-X", "POST"):
+            sha = args[2].rsplit("/", 1)[1]
+            self.assertTrue(args[2].startswith("repos/SiddharthEngineer/engineerfamily/statuses/"))
+            fields = dict(a.split("=", 1) for a in args[4::2])
+            self.statuses.setdefault(sha, []).insert(0, {**fields, "created_at": "2026-12-16T00:00:00Z"})
+            return "{}"
+        sha = args[0].split("/commits/", 1)[1].split("/", 1)[0]
+        return json.dumps(self.statuses.get(sha, []) + [{"context": "ci", "state": "success"}])
+
+    def status(self, tag: str) -> dict | None:
+        found = self.statuses.get(self.sha("engineerfamily", tag), [])
+        return found[0] if found else None
 
     def commit(self, name: str, msg: str, tag: str) -> None:
         work = self.work[name]
@@ -83,57 +97,58 @@ class Receipt(GitTestCase):
         self.stage("v2.1.0", "v1.1.0")
         code, out = self.cli("approve", "v2.1.0", "--report", "https://example.invalid/report")
         self.assertEqual(code, 0, out)
-        path = self.tmp / "state" / "qc" / "approved-v2.1.0.json"
-        data = json.loads(path.read_text())
-        self.assertEqual(data["commits"], {name: self.sha(name, "v2.1.0" if name == "engineerfamily" else "v1.1.0")
-                                           for name in ENV})
-        self.assertEqual(data["report"], "https://example.invalid/report")
-        if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        st = self.status("v2.1.0")
+        self.assertEqual((st["context"], st["state"], st["target_url"]), ("qc/release", "success",
+                                                                          "https://example.invalid/report"))
+        pins = " ".join(f"{n} {self.sha(r, 'v1.1.0')[:10]}" for n, r in sorted(
+            {"strelitzia": "Strelitzia", "wordle": "Wordle", "xmas-gifts": "xmas-gifts"}.items()))
+        self.assertEqual(st["description"], f"Browser QC passed: {pins}")
+        self.assertLessEqual(len(st["description"]), 140)
         code, out = self.cli("verify", "v2.1.0")
         self.assertEqual(code, 0, out)
+        self.assertIn("https://example.invalid/report", out)
 
     def test_approve_refuses_when_preprod_is_not_the_tag(self):
         self.stage("v2.0.0", "v1.0.0")
         code, out = self.cli("approve", "v2.1.0")
         self.assertEqual(code, 1)
         self.assertIn("not v2.1.0", out)
-        self.assertFalse((self.tmp / "state" / "qc" / "approved-v2.1.0.json").exists())
+        self.assertEqual(self.statuses, {})
 
     def test_approve_refuses_when_a_child_is_not_at_its_pin(self):
         self.stage("v2.1.0", "v1.0.0")  # children floated elsewhere
         code, out = self.cli("approve", "v2.1.0")
         self.assertEqual(code, 1)
         self.assertIn("not v2.1.0's pinned batch", out)
+        self.assertEqual(self.statuses, {})
 
-    def test_verify_without_receipt_fails(self):
+    def test_verify_without_approval_fails(self):
         code, out = self.cli("verify", "v2.1.0")
         self.assertEqual(code, 1)
-        self.assertIn("no approved browser QC receipt for v2.1.0", out)
+        self.assertIn("no browser QC approval for v2.1.0", out)
 
-    def test_verify_refuses_a_receipt_for_other_commits(self):
+    def test_approval_is_per_tag(self):
         self.stage("v2.0.0", "v1.0.0")
         self.assertEqual(self.cli("approve", "v2.0.0")[0], 0)
-        receipt = self.tmp / "state" / "qc"
-        (receipt / "approved-v2.1.0.json").write_text((receipt / "approved-v2.0.0.json").read_text())
+        self.assertEqual(self.cli("verify", "v2.0.0")[0], 0)
+        self.assertEqual(self.cli("verify", "v2.1.0")[0], 1)
+
+    def test_verify_refuses_a_moved_child_tag(self):
+        self.stage("v2.1.0", "v1.1.0")
+        self.assertEqual(self.cli("approve", "v2.1.0")[0], 0)
+        self.commit("Wordle", "three", "v1.2.0")  # Wordle's v1.1.0 is moved after QC
+        self.git(self.work["Wordle"], "tag", "-f", "-a", "v1.1.0", "-m", "moved")
+        self.git(self.work["Wordle"], "push", "-q", "-f", "origin", "refs/tags/v1.1.0")
         code, out = self.cli("verify", "v2.1.0")
         self.assertEqual(code, 1)
         self.assertIn("do not match v2.1.0", out)
 
-    def test_verify_refuses_one_wrong_child(self):
-        commits = {name: self.sha(name, "v2.1.0" if name == "engineerfamily" else "v1.1.0") for name in ENV}
-        commits["Wordle"] = self.sha("Wordle", "v1.0.0")
-        (self.tmp / "state" / "qc").mkdir(parents=True)
-        (self.tmp / "state" / "qc" / "approved-v2.1.0.json").write_text(json.dumps({"commits": commits}))
+    def test_newest_status_wins(self):
+        self.stage("v2.1.0", "v1.1.0")
+        self.assertEqual(self.cli("approve", "v2.1.0")[0], 0)
+        sha = self.sha("engineerfamily", "v2.1.0")
+        self.statuses[sha].insert(0, {"context": "qc/release", "state": "failure", "description": "revoked"})
         self.assertEqual(self.cli("verify", "v2.1.0")[0], 1)
-
-    def test_verify_accepts_an_agent_runner_receipt(self):
-        commits = {name: self.sha(name, "v2.1.0" if name == "engineerfamily" else "v1.1.0") for name in ENV}
-        old = self.tmp / "old-state" / "qc"
-        old.mkdir(parents=True)
-        (old / "approved-v2.1.0.json").write_text(json.dumps({"commits": commits, "issue": None}))
-        code, out = self.cli("verify", "v2.1.0")
-        self.assertEqual(code, 0, out)
 
     def test_bad_tag_is_refused(self):
         self.assertEqual(self.cli("verify", "main")[0], 1)
@@ -144,10 +159,20 @@ class Receipt(GitTestCase):
         self.assertEqual(self.cli("skipped", "v2.1.0")[0], 1)
         code, out = self.cli("skip", "v2.1.0")
         self.assertEqual(code, 0, out)
-        self.assertEqual(json.loads((self.tmp / "state" / "qc" / "skipped-v2.1.0.json").read_text())["tag"], "v2.1.0")
+        self.assertEqual(self.status("v2.1.0")["state"], "failure")
         code, out = self.cli("skipped", "v2.1.0")
         self.assertEqual(code, 0, out)
         self.assertIn("v2.1.0 shipped without browser QC on ", out)
         code, out = self.cli("verify", "v2.1.0")
         self.assertEqual(code, 1)
-        self.assertIn("no approved browser QC receipt for v2.1.0 (it shipped with qc=skip)", out)
+        self.assertIn("no browser QC approval for v2.1.0 (it shipped with qc=skip)", out)
+
+    def test_skip_never_overwrites_an_approval(self):
+        self.stage("v2.1.0", "v1.1.0")
+        self.assertEqual(self.cli("approve", "v2.1.0")[0], 0)
+        code, out = self.cli("skip", "v2.1.0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("already passed browser QC", out)
+        self.assertEqual(self.status("v2.1.0")["state"], "success")
+        self.assertEqual(self.cli("skipped", "v2.1.0")[0], 1)
+        self.assertEqual(self.cli("verify", "v2.1.0")[0], 0)

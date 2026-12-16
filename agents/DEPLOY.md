@@ -87,8 +87,9 @@ recreates nginx. Push first, because it deploys what is on GitHub.
 
 Run `/qc release <tag>` from the desktop app. It deploys the pinned batch over `ssh vps`, tests it, and after a pass
 runs `make qc-approve v=<tag> report=<issue url>` and `make qc-verify v=<tag>` in `~/src/engineerfamily` on the VPS.
-Receipts live in `~/.local/state/engineerfamily/qc/`; the verifier also reads the ones the E19 pilot wrote to
-`~/.local/state/agent-runner/qc/` (v1.9.0).
+The approval is a GitHub commit status, context `qc/release`, on the tag's commit: green with the QC issue linked
+and each child commit in its description, or red "No browser QC: shipped with qc=skip". Find it on the tag's commit
+page, or `gh api repos/SiddharthEngineer/engineerfamily/commits/<tag>/statuses --jq '.[] | select(.context=="qc/release")'`.
 
 ##### Release batch steps
 
@@ -104,8 +105,8 @@ the production pins from that site tag and rejects component overrides. Record t
 the deploy output with the QC results. Rebuild and validate the new candidate if the batch changes. Run
 `make preprod-down` when active testing ends. This preserves the preprod database volumes.
 
-When QC passes, `/qc` records the receipt on the VPS with `make qc-approve v=<site-tag> report=<issue url>`
-(`scripts/agent/qc_receipt.py`: the commits preprod actually ran, in `~/.local/state/engineerfamily/qc/`). Then the owner can release the same batch from the VPS with `make prod-release v=<site-tag>`. Preview it
+When QC passes, `/qc` records the approval on the VPS with `make qc-approve v=<site-tag> report=<issue url>`
+(`scripts/agent/qc_receipt.py`: a `qc/release` status on the tag's commit naming the child commits preprod ran). Then the owner can release the same batch from the VPS with `make prod-release v=<site-tag>`. Preview it
 with `make prod-release v=<site-tag> dry=1`. The unversioned release command can select newer changes.
 
 #### Prod Deploy
@@ -116,7 +117,7 @@ Prod deploys are always a tag, and always the owner's call (AGENTS.md "Routes"; 
 make prod-changes            # read-only: what would ship (v=1.4.3 for another tag)
 make prod-release dry=1      # the same preview, plus the commands prod-release would run; nothing deployed or promoted
 make prod-release            # the children's newest tags via a release-pins PR, or the newest tag; or: v=1.4.3 as tagged
-make prod-release qc=skip    # fast/standard: the same, but ship it without a browser QC receipt (recorded: qc_receipt.py skip)
+make prod-release qc=skip    # fast/standard: the same, but ship it without browser QC (recorded: qc_receipt.py skip)
 ```
 
 One engineerfamily tag is the site's version: its `components.toml` pins say which Strelitzia and Wordle it runs, and one
@@ -309,6 +310,6 @@ Strelitzia with `make strelitzia-deploy`, and for the Wordle solver with `make w
 
 ### Production approval
 
-**`fast` / `standard` (no browser QC):** `make prod-release qc=skip` moves the pins, tags and ships in one run, or `make prod-release v=<tag> qc=skip` ships a tag as is. The skip is recorded in `~/.local/state/engineerfamily/qc/skipped-<tag>.json`; `make prod-changes` notes it while that tag is on prod, and `make qc-verify v=<tag>` names it.
+**`fast` / `standard` (no browser QC):** `make prod-release qc=skip` moves the pins, tags and ships in one run, or `make prod-release v=<tag> qc=skip` ships a tag as is. The skip is recorded as a red `qc/release` status on the tag's commit (never over an approval); `make prod-changes` notes it while that tag is on prod, and `make qc-verify v=<tag>` names it.
 
 **`careful`:** run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, run `/qc release <tag>` to stage and test that tag with its pins. After it records approval (`make qc-approve`), run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.

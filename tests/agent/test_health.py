@@ -100,11 +100,13 @@ class Tick(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.calls: list[tuple] = []
+        self.diagnosis: str | None = None
         patches = [
             mock.patch.object(health, "STATE_DIR", Path(self._tmp.name)),
             mock.patch.object(health, "clean", lambda: []),
             mock.patch.object(health, "claude_sessions", lambda: []),
-            mock.patch.object(health, "biggest", lambda: ""),
+            mock.patch.object(health, "biggest", lambda: "du listing"),
+            mock.patch.object(health, "diagnose", lambda *a, **k: self.diagnosis),
             mock.patch.object(health, "gh", self.fake_gh),
         ]
         for p in patches:
@@ -131,6 +133,22 @@ class Tick(unittest.TestCase):
         self.assertEqual(state["open"], {})
         self.assertEqual(self.calls[-1][:3], ("issue", "close", "7"))
 
+    def body_of_new_issue(self) -> str:
+        create = next(c for c in self.calls if c[:2] == ("issue", "create"))
+        return create[create.index("--body") + 1]
+
+    def test_diagnosis_goes_in_the_new_issue(self) -> None:
+        self.diagnosis = "**What I ran:** docker builder prune (freed 2 GB)"
+        self.run_tick(metrics(disk_pct=85))
+        body = self.body_of_new_issue()
+        self.assertIn("Codex diagnosis", body)
+        self.assertIn("freed 2 GB", body)
+        self.assertNotIn("du listing", body)
+
+    def test_listing_when_codex_cannot_run(self) -> None:
+        self.run_tick(metrics(disk_pct=85))
+        self.assertIn("du listing", self.body_of_new_issue())
+
     def test_load_needs_confirming(self) -> None:
         state = self.run_tick(metrics(load15_per_cpu=5))
         self.assertNotIn("load", state["open"])
@@ -139,6 +157,55 @@ class Tick(unittest.TestCase):
         health.save_state(state)
         state = self.run_tick(metrics(load15_per_cpu=5))
         self.assertIn("load", state["open"])
+
+
+class Diagnose(unittest.TestCase):
+    """health.diagnose with a fake codex: full access, 6 h spacing, failures and credential-looking replies."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.argv: list[str] = []
+        self.reply, self.rc = "Biggest: /var/lib/docker 9 GB", 0
+        for p in (mock.patch.object(health, "STATE_DIR", Path(tmp.name)),
+                  mock.patch.object(health.shutil, "which", lambda name: f"/usr/bin/{name}"),
+                  mock.patch.object(health.subprocess, "run", self.fake_run)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def fake_run(self, argv, **kw):
+        self.argv = argv
+        self.assertIn("disk: disk 85", kw["input"])  # the problem is in the prompt
+        Path(argv[argv.index("--output-last-message") + 1]).write_text(self.reply)
+        return mock.Mock(returncode=self.rc, stdout="", stderr="boom")
+
+    def run_diagnose(self, state: dict, force: bool = False) -> str | None:
+        found = [health.Problem("disk", "disk 85% used (cleanup at 80%)", True)]
+        return health.diagnose(found, metrics(disk_pct=85), [], state, force)
+
+    def test_full_access_and_spacing(self) -> None:
+        state: dict = {}
+        self.assertEqual(self.run_diagnose(state), self.reply)
+        self.assertEqual(self.argv[2:6], ["codex", "exec", "--sandbox", "danger-full-access"])
+        self.assertIn("--ephemeral", self.argv)
+        self.argv = []
+        self.assertIsNone(self.run_diagnose(state))  # under 6 h since the last one
+        self.assertEqual(self.argv, [])
+        self.assertEqual(self.run_diagnose(state, force=True), self.reply)
+
+    def test_failure_and_no_codex(self) -> None:
+        self.rc = 1
+        self.assertIsNone(self.run_diagnose({}))
+        with mock.patch.object(health.shutil, "which", lambda name: None):
+            self.assertIsNone(self.run_diagnose({}))
+
+    def test_credential_is_withheld(self) -> None:
+        self.reply = "found ghp_" + "a" * 36 + " in a file"
+        self.assertIsNone(self.run_diagnose({}))
+
+    def test_prompt_formats(self) -> None:
+        text = health.PROMPT.read_text().format(problems="- p", metrics="{}", cleaned="- none")
+        self.assertIn("Never touch", text)
 
 
 if __name__ == "__main__":

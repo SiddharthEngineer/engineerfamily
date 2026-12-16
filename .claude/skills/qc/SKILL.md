@@ -94,6 +94,7 @@ verdict and link.
 3. Test as in §3. Recheck the deployed commits before reporting. Report on an issue titled `Release QC vX.Y.Z`
    with the label `release-qc`. Use the same table and add a **Batch** line listing every repo's commit.
 4. **Approve** only if every step passed or is `left_for_you`. Before taking preprod down, run `make qc-approve
-   v=<tag> report=<issue url>` and then `make qc-verify v=<tag>` over SSH. Close the issue after verification succeeds.
+   v=<tag> report=<issue url>` and then `make qc-verify v=<tag>` over SSH (the approval is a `qc/release` commit
+   status on the tag's commit). Close the issue after verification succeeds.
 5. Use `/preprod down` over SSH after a pass, failure or blocker. For an approved batch, tell the owner to ship with
    `make prod-release v=<tag>`.

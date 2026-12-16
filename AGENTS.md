@@ -67,7 +67,8 @@ The VPS health and backup schedules operate independently.
   batch with its production pins. Agents may deploy and take down preprod whenever the owner has started `/preprod` or
   `/qc` (owner's standing approval), or when a confirmed route's deploy is `preprod`.
 - **Release QC** (`careful`): `make prod-release v=<tag>` deploys only a site tag whose pinned batch passed browser QC:
-  `/qc release vX.Y.Z` records the receipt with `make qc-approve v=<tag>` on the VPS. `qc=skip` (`fast`, `standard`)
+  `/qc release vX.Y.Z` records the approval with `make qc-approve v=<tag>` on the VPS (a `qc/release` commit
+  status on the tag's commit, linking the QC report). `qc=skip` (`fast`, `standard`)
   ships without one, and records the skip so `make prod-changes` and `make qc-verify` show it.
 - **Prod:** only when the owner's message in this session asks for it, on the tag and route you confirmed (an agent may
   then run it over `ssh vps`, answering the y/N with `printf 'y\n' |`). `make prod-release [v=X.Y.Z] [dry=1] [qc=skip]`
