@@ -258,9 +258,11 @@ def agent_env(agent: str, base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def build_prompt(repo: str, pr: int, title: str, base: str, body: str, children: str = "") -> str:
+def build_prompt(repo: str, pr: int, title: str, base: str, body: str, children: str = "",
+                 base_ref: str | None = None) -> str:
     body = (body or "")[:BODY_LIMIT] or "(empty)"
-    return PROMPT.read_text().format(repo=repo, pr=pr, title=title, base=base, body=body, children=children)
+    return PROMPT.read_text().format(repo=repo, pr=pr, title=title, base=base, body=body, children=children,
+                                     base_ref=base_ref or f"origin/{base}")
 
 
 # --- child repos whose pins the PR moves -------------------------------------------------------------------------
@@ -292,13 +294,28 @@ def components_at(workdir: Path, ref: str) -> dict:
     return {k: v for k, v in data.items() if isinstance(v, dict)}
 
 
-def pin_moves(workdir: Path, base: str) -> list[tuple[str, str, str | None, str]]:
-    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes."""
+def diff_base(workdir: Path, base: str) -> str | None:
+    """The commit the PR's changes are measured from: its merge base with origin/<base>. Once the PR has merged (make
+    prod-release merges a release-pins PR on green CI, so a queued review can start after that), HEAD is inside
+    origin/<base> and that merge base is HEAD itself; then it is the merge base with the first parent of the merge
+    commit that brought HEAD in (the repo merges with merge commits). None when git can't tell."""
+    ref = f"origin/{base}"
     try:
-        merge_base = git("merge-base", f"origin/{base}", "HEAD", cwd=workdir).strip()
+        if subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", ref], cwd=workdir).returncode == 0:
+            merges = git("rev-list", "--ancestry-path", "--merges", "--reverse", f"HEAD..{ref}", cwd=workdir).split()
+            if not merges:
+                return None
+            ref = f"{merges[0]}^1"
+        return git("merge-base", ref, "HEAD", cwd=workdir).strip()
     except RuntimeError:
+        return None
+
+
+def pin_moves(workdir: Path, base_sha: str | None) -> list[tuple[str, str, str | None, str]]:
+    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes since <base_sha>."""
+    if not base_sha:
         return []
-    old, new = components_at(workdir, merge_base), components_at(workdir, "HEAD")
+    old, new = components_at(workdir, base_sha), components_at(workdir, "HEAD")
     moves = []
     for name, comp in new.items():
         tag, repo = comp.get("tag"), comp.get("repo")
@@ -554,11 +571,12 @@ def main(argv: list[str] | None = None) -> int:
         remove_labels(args.repo, args.pr, clear & info["labels"])
 
     base = info.get("baseRefName") or "main"
-    moves = pin_moves(workdir, base)
+    base_sha = diff_base(workdir, base)
+    moves = pin_moves(workdir, base_sha)
     children, warnings = fetch_children(workdir, moves)
     for name, _, old, new in moves:
         print(f"child {name}: {old or 'new'} -> {new}")
-    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children)
+    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children, base_sha)
     results: dict[str, dict] = {}
     failed: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:

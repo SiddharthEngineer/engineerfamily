@@ -192,7 +192,8 @@ class Main(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.moves: list = []
         self.child_warnings: list[str] = []
-        for name, fn in (("pin_moves", lambda *a: self.moves), ("fetch_children", lambda *a: ("", self.child_warnings))):
+        for name, fn in (("diff_base", lambda *a: "b" * 40), ("pin_moves", lambda *a: self.moves),
+                         ("fetch_children", lambda *a: ("", self.child_warnings))):
             p = mock.patch.object(review, name, side_effect=fn)
             p.start()
             self.addCleanup(p.stop)
@@ -340,11 +341,24 @@ class Children(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def test_moves_survive_the_merge(self) -> None:
+        """make prod-release merges on green CI, so a queued review can start once main already has the PR."""
+        main_before = sh("rev-parse", "origin/main", cwd=self.site).strip()
+        sh("checkout", "-q", "-b", "merged", "origin/main", cwd=self.site)
+        sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", "-", cwd=self.site)
+        sh("push", "-q", "origin", "HEAD:main", cwd=self.site)
+        sh("checkout", "-q", "-", cwd=self.site)  # back on the PR head
+        sh("fetch", "-q", "origin", cwd=self.site)
+        self.assertEqual(review.diff_base(self.site, "main"), main_before)
+        self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")),
+                         [("kid", "o/kid", "v1.0.0", "v1.1.0")])
+        self.assertIn(f"git diff {main_before}...HEAD", review.build_prompt("o/site", 1, "t", "main", "", "", main_before))
+
     def test_pin_moves(self) -> None:
-        self.assertEqual(review.pin_moves(self.site, "main"), [("kid", "o/kid", "v1.0.0", "v1.1.0")])
+        self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")), [("kid", "o/kid", "v1.0.0", "v1.1.0")])
 
     def test_fetch_children(self) -> None:
-        section, warnings = review.fetch_children(self.site, review.pin_moves(self.site, "main"))
+        section, warnings = review.fetch_children(self.site, review.pin_moves(self.site, review.diff_base(self.site, "main")))
         self.assertEqual(warnings, [])
         diff = (self.site / ".ef-review/children/kid.diff").read_text()
         self.assertIn("bump x", diff)
