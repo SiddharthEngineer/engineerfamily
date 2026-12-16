@@ -100,7 +100,7 @@ class Tick(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.calls: list[tuple] = []
-        self.diagnosis: str | None = None
+        self.diagnosis: Path | None = None
         patches = [
             mock.patch.object(health, "STATE_DIR", Path(self._tmp.name)),
             mock.patch.object(health, "clean", lambda: []),
@@ -137,17 +137,30 @@ class Tick(unittest.TestCase):
         create = next(c for c in self.calls if c[:2] == ("issue", "create"))
         return create[create.index("--body") + 1]
 
-    def test_diagnosis_goes_in_the_new_issue(self) -> None:
-        self.diagnosis = "**What I ran:** docker builder prune (freed 2 GB)"
+    def test_issue_points_at_the_private_diagnosis(self) -> None:
+        self.diagnosis = Path(self._tmp.name) / "diagnoses" / "20261216T000000Z.md"
         self.run_tick(metrics(disk_pct=85))
         body = self.body_of_new_issue()
-        self.assertIn("Codex diagnosis", body)
-        self.assertIn("freed 2 GB", body)
-        self.assertNotIn("du listing", body)
+        self.assertIn("Codex looked into it", body)
+        self.assertIn("20261216T000000Z.md", body)
+        self.assertIn("health.py report", body)
+        self.assertIn("du listing", body)
 
     def test_listing_when_codex_cannot_run(self) -> None:
         self.run_tick(metrics(disk_pct=85))
-        self.assertIn("du listing", self.body_of_new_issue())
+        body = self.body_of_new_issue()
+        self.assertIn("du listing", body)
+        self.assertNotIn("Codex", body)
+
+    def test_tick_waits_for_a_diagnosis(self) -> None:
+        held = health.locked()
+        self.assertIsNotNone(held)
+        try:
+            self.assertIsNone(health.locked())
+            self.assertEqual(health.tick(), 0)  # skipped: nothing measured, nothing filed
+            self.assertEqual(self.calls, [])
+        finally:
+            held.close()
 
     def test_load_needs_confirming(self) -> None:
         state = self.run_tick(metrics(load15_per_cpu=5))
@@ -160,14 +173,16 @@ class Tick(unittest.TestCase):
 
 
 class Diagnose(unittest.TestCase):
-    """health.diagnose with a fake codex: full access, 6 h spacing, failures and credential-looking replies."""
+    """health.diagnose with a fake codex: full access, a private report, 6 h spacing and failures."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.state_dir = Path(tmp.name)
         self.argv: list[str] = []
         self.reply, self.rc = "Biggest: /var/lib/docker 9 GB", 0
-        for p in (mock.patch.object(health, "STATE_DIR", Path(tmp.name)),
+        for p in (mock.patch.object(health, "STATE_DIR", self.state_dir),
+                  mock.patch.object(health, "DIAGNOSES", self.state_dir / "diagnoses"),
                   mock.patch.object(health.shutil, "which", lambda name: f"/usr/bin/{name}"),
                   mock.patch.object(health.subprocess, "run", self.fake_run)):
             p.start()
@@ -179,29 +194,41 @@ class Diagnose(unittest.TestCase):
         Path(argv[argv.index("--output-last-message") + 1]).write_text(self.reply)
         return mock.Mock(returncode=self.rc, stdout="", stderr="boom")
 
-    def run_diagnose(self, state: dict, force: bool = False) -> str | None:
+    def run_diagnose(self, state: dict, force: bool = False):
         found = [health.Problem("disk", "disk 85% used (cleanup at 80%)", True)]
         return health.diagnose(found, metrics(disk_pct=85), [], state, force)
 
-    def test_full_access_and_spacing(self) -> None:
+    def test_full_access_private_report_and_spacing(self) -> None:
         state: dict = {}
-        self.assertEqual(self.run_diagnose(state), self.reply)
+        saved = self.run_diagnose(state)
+        self.assertEqual(saved.read_text(), self.reply)
+        self.assertEqual(saved.parent, self.state_dir / "diagnoses")
+        if os.name == "posix":
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(saved.parent.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.argv[2:6], ["codex", "exec", "--sandbox", "danger-full-access"])
         self.assertIn("--ephemeral", self.argv)
         self.argv = []
         self.assertIsNone(self.run_diagnose(state))  # under 6 h since the last one
         self.assertEqual(self.argv, [])
-        self.assertEqual(self.run_diagnose(state, force=True), self.reply)
+        self.assertIsNotNone(self.run_diagnose(state, force=True))
 
     def test_failure_and_no_codex(self) -> None:
         self.rc = 1
         self.assertIsNone(self.run_diagnose({}))
+        self.assertEqual(list((self.state_dir / "diagnoses").glob("*.md")), [])  # no empty report left behind
         with mock.patch.object(health.shutil, "which", lambda name: None):
             self.assertIsNone(self.run_diagnose({}))
 
-    def test_credential_is_withheld(self) -> None:
-        self.reply = "found ghp_" + "a" * 36 + " in a file"
-        self.assertIsNone(self.run_diagnose({}))
+    def test_keeps_the_newest_reports(self) -> None:
+        d = self.state_dir / "diagnoses"
+        d.mkdir()
+        for n in range(health.KEEP_DIAGNOSES + 5):
+            (d / f"2020{n:04d}.md").write_text("old")
+        saved = self.run_diagnose({})
+        kept = sorted(d.glob("*.md"))
+        self.assertEqual(len(kept), health.KEEP_DIAGNOSES)
+        self.assertEqual(kept[-1], saved)
 
     def test_prompt_formats(self) -> None:
         text = health.PROMPT.read_text().format(problems="- p", metrics="{}", cleaned="- none")

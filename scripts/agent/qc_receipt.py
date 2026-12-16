@@ -68,9 +68,12 @@ def gh_api(*args: str) -> str:
 
 
 def latest_status(sha: str) -> dict | None:
-    """The newest `qc/release` status on <sha> (GitHub lists statuses newest first), or None."""
-    found = json.loads(gh_api(f"repos/{repo()}/commits/{sha}/statuses?per_page=100"))
-    return next((st for st in found if st.get("context") == CONTEXT), None)
+    """The newest `qc/release` status on <sha>, or None. GitHub lists statuses newest first across every context, so
+    page through all of them (CI and other contexts can push an approval past the first page)."""
+    out = gh_api("--paginate", f"repos/{repo()}/commits/{sha}/statuses?per_page=100",
+                 "--jq", f'.[] | select(.context == "{CONTEXT}") | tojson')
+    first = next((line for line in out.splitlines() if line.strip()), None)
+    return json.loads(first) if first else None
 
 
 def post_status(sha: str, state: str, description: str, url: str | None = None) -> None:

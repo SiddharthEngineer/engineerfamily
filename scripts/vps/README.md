@@ -84,11 +84,12 @@ notices list the open Claude sessions.
 
 When a new problem opens (at most every 6 hours), the tick runs **Codex with full access** (`codex exec --sandbox
 danger-full-access`, `dev`'s ChatGPT login) on `scripts/vps/health-diagnose.md`: it finds what uses the space or
-memory, may run safe cleanup (caches, unused images, build cache, old `/tmp`), and its reply (what it ran and what's
-left for you) goes in the issue. The prompt forbids volumes, databases, `/srv`, `~/backups`, repos, logins, sudo and
+memory, and may run safe cleanup (caches, unused images, build cache, old `/tmp`). Its reply (what it ran and what's
+left for you) can name processes and paths, so it stays on the VPS (`~/.local/state/engineerfamily/diagnoses/`, mode
+0600, newest 20); the issue says where, and `python3 /srv/engineerfamily-prod/scripts/vps/health.py report` prints it. The prompt forbids volumes, databases, `/srv`, `~/backups`, repos, logins, sudo and
 stopping anything, but full access means those are rules it follows, not limits it can't cross. If Codex is missing,
-signed out or fails, the issue lists the largest directories instead. Read-only views: `python3 scripts/vps/health.py
-check`, `… clean --dry-run`, `… sessions`; `… diagnose --force` runs the Codex diagnosis now.
+signed out or fails, the issue has no note. Disk issues also list the largest directories. Read-only views: `python3 scripts/vps/health.py
+check`, `… clean --dry-run`, `… sessions`, `… report`; `… diagnose --force` runs the Codex diagnosis now.
 
 Config (optional), a file only `dev` reads: `~/.config/engineerfamily/health.env` with `NTFY_TOPIC=…` (GitHub sends no
 push for issues your own account opens), `HEALTH_REPO=owner/name`, and threshold overrides (`DISK_CLEAN_PCT=85`, …;

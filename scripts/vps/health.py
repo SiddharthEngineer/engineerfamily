@@ -6,14 +6,16 @@ Usage: python3 scripts/vps/health.py check                         (JSON metrics
        python3 scripts/vps/health.py tick                          (engineerfamily-health.timer, every 15 min)
        python3 scripts/vps/health.py sessions                      (open Claude desktop sessions: memory and idle time)
        python3 scripts/vps/health.py diagnose [--force]            (the Codex diagnosis now; --force ignores the 6 h spacing)
+       python3 scripts/vps/health.py report                        (the newest saved Codex diagnosis)
 
 A tick runs the routine rules once a day and the pressure rules, in order, only while disk is over disk_clean_pct. Then
 it measures again and opens an issue labelled `vps-health` in $HEALTH_REPO for each new problem, comments once a day
 while it lasts, and closes it on recovery. Ported from agent-runner's `health tick` (2026-12-16) without its runner
 rules or its backups rules (scripts/backup-db.sh rotates its own sets). Its Claude diagnosis is now a Codex one: when a
 new problem opens, at most every 6 h, `codex exec` with full access (dev's ChatGPT login) finds what uses the space or
-memory, may run safe cleanup (scripts/vps/health-diagnose.md lists what it must never touch), and its reply goes in the
-issue. Without codex, or when it fails, the issue gets a `du` and `docker system df` listing instead.
+memory, and may run safe cleanup (scripts/vps/health-diagnose.md lists what it must never touch). Its reply can name
+processes and paths, and the issues are public, so it is saved privately (STATE_DIR/diagnoses, mode 0600, newest 20)
+and the issue only says where; `health.py report` prints it. Every disk issue also gets a `du` and `docker system df` listing.
 
 Config: ~/.config/engineerfamily/health.env (KEY=value lines; variables already set win):
   HEALTH_REPO   owner/name for the issues (default SiddharthEngineer/engineerfamily)
@@ -52,11 +54,9 @@ LOAD_CONFIRM = timedelta(minutes=15)  # load counts only when it was also high o
 RENOTIFY = timedelta(hours=24)
 DAY = 86400.0
 DIAGNOSE_EVERY = timedelta(hours=6)
-DIAGNOSIS_MAX_CHARS = 6000
+KEEP_DIAGNOSES = 20
 PROMPT = Path(__file__).resolve().parent / "health-diagnose.md"
-# A reply that looks like it holds a credential is never posted (the issues may be public).
-SECRET = re.compile(r"sk-ant-|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}|"
-                    r"-----BEGIN [A-Z ]*PRIVATE KEY|xox[baprs]-|(?i:password|secret|token)\s*[=:]\s*\S{8,}")
+DIAGNOSES = STATE_DIR / "diagnoses"  # Codex reports, mode 0600: private, never posted
 
 
 class HealthError(Exception):
@@ -455,8 +455,10 @@ def diagnosis_skip(state: dict, force: bool = False) -> str | None:
     return None
 
 
-def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict, force: bool = False) -> str | None:
-    """Codex with full access: what uses the space or memory, and any safe cleanup it ran. None when skipped or failed."""
+def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict, force: bool = False) -> Path | None:
+    """Codex with full access: what uses the space or memory, and any safe cleanup it ran. Its reply is saved privately
+    under DIAGNOSES (it can name processes, their arguments and paths, and the issues are public); returns that file,
+    or None when skipped or failed."""
     why = diagnosis_skip(state, force)
     if why:
         log({"rule": "diagnosis-skipped", "why": why})
@@ -467,34 +469,49 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
         metrics=json.dumps(asdict(m)),
         cleaned="\n".join(f"- {r['rule']}: freed {human(r['freed_bytes'])}" for r in cleaned) or "- none",
     )
-    answer = STATE_DIR / "health-diagnosis.md"
-    answer.unlink(missing_ok=True)
+    DIAGNOSES.mkdir(mode=0o700, parents=True, exist_ok=True)
+    answer = DIAGNOSES / f"{now().strftime('%Y%m%dT%H%M%SZ')}.md"
+    answer.touch(mode=0o600)
     argv = ["timeout", "15m", "codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check",
             "--ephemeral", "--cd", str(HOME), "--output-last-message", str(answer), "-"]
     try:
         out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=960)
-        result = answer.read_text().strip() if out.returncode == 0 and answer.is_file() else ""
+        ok = out.returncode == 0 and answer.read_text().strip() != ""
+        error = "" if ok else (out.stderr or out.stdout).strip()[-300:]
     except (OSError, subprocess.SubprocessError) as exc:
-        log({"rule": "diagnosis-failed", "error": str(exc)[:300]})
-        return None
-    finally:
+        ok, error = False, str(exc)[:300]
+    if not ok:
         answer.unlink(missing_ok=True)
-    if not result:
-        log({"rule": "diagnosis-failed", "error": (out.stderr or out.stdout).strip()[-300:]})
+        log({"rule": "diagnosis-failed", "error": error})
         return None
-    if SECRET.search(result):
-        log({"rule": "diagnosis-withheld", "why": "looked like it held a credential"})
-        return None
-    log({"rule": "diagnosis", "chars": len(result)})
-    return result[:DIAGNOSIS_MAX_CHARS]
+    os.chmod(answer, 0o600)
+    for old in sorted(DIAGNOSES.glob("*.md"))[:-KEEP_DIAGNOSES]:
+        old.unlink(missing_ok=True)
+    log({"rule": "diagnosis", "file": str(answer)})
+    return answer
 
 
 def details_for(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict) -> str:
-    """The extra section for a new problem's issue: Codex's diagnosis, or the plain listing when that can't run."""
-    diagnosis = diagnose(found, m, cleaned, state)
-    if diagnosis:
-        return ("**Codex diagnosis** (full access: it may have run some cleanup, and says what it ran)\n\n" + diagnosis)
-    return biggest()
+    """The extra section for a new problem's issue: where Codex's private report is, then the plain listing."""
+    saved = diagnose(found, m, cleaned, state)
+    note = ""
+    if saved:
+        note = (f"**Codex looked into it** (full access: it may have run safe cleanup). Its report stays on the VPS, "
+                f"since it can name processes and paths: `python3 {Path(__file__).resolve()} report` "
+                f"(`{saved.name}`).\n\n")
+    return note + (biggest() if any(p.cleanable for p in found) else "")
+
+
+def locked():
+    """health.lock held exclusively, or None when a tick or diagnosis already holds it. Close the file to release."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE_DIR / "health.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
 
 
 def report(m: Metrics, cleaned: list[dict], extra: str = "") -> str:
@@ -547,12 +564,9 @@ def notify_new(p: Problem, m: Metrics, cleaned: list[dict], extra: str) -> int |
 
 
 def tick() -> int:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    lock = open(STATE_DIR / "health.lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return 0  # the previous tick is still running
+    lock = locked()
+    if lock is None:
+        return 0  # the previous tick, or a diagnosis, is still running
     try:
         th = thresholds()
         cleaned = clean()
@@ -611,18 +625,30 @@ def main(argv: list[str]) -> int:
         if argv == ["tick"]:
             return tick()
         if argv[:1] == ["diagnose"] and set(argv[1:]) <= {"--force"}:
-            m, state = measure(), load_state()
-            result = diagnose(problems(m, thresholds()), m, [], state, force="--force" in argv)
-            save_state(state)
-            print(result or "skipped or failed (see health.log)")
-            return 0 if result else 1
+            lock = locked()
+            if lock is None:
+                print("a tick or diagnosis is running; try again shortly", file=sys.stderr)
+                return 1
+            try:
+                m, state = measure(), load_state()
+                saved = diagnose(problems(m, thresholds()), m, [], state, force="--force" in argv)
+                save_state(state)
+            finally:
+                lock.close()
+            print(saved.read_text() if saved else "skipped or failed (see health.log)")
+            return 0 if saved else 1
+        if argv == ["report"]:
+            found = sorted(DIAGNOSES.glob("*.md"))
+            print(f"{found[-1]}\n\n{found[-1].read_text()}" if found else "no Codex diagnosis saved yet")
+            return 0
         if argv == ["sessions"]:
             print(sessions_report(claude_sessions(), load_state(), now()) or "no Claude sessions open")
             return 0
     except HealthError as exc:
         print(exc, file=sys.stderr)
         return 2
-    print("usage: health.py check | clean [--dry-run] [--pressure] | tick | diagnose [--force] | sessions", file=sys.stderr)
+    print("usage: health.py check | clean [--dry-run] [--pressure] | tick | diagnose [--force] | report | sessions",
+          file=sys.stderr)
     return 2
 
 

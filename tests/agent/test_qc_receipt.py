@@ -58,8 +58,11 @@ class Receipt(GitTestCase):
             fields = dict(a.split("=", 1) for a in args[4::2])
             self.statuses.setdefault(sha, []).insert(0, {**fields, "created_at": "2026-12-16T00:00:00Z"})
             return "{}"
-        sha = args[0].split("/commits/", 1)[1].split("/", 1)[0]
-        return json.dumps(self.statuses.get(sha, []) + [{"context": "ci", "state": "success"}])
+        # --paginate <url> --jq '.[] | select(.context == "qc/release") | tojson': every page, one JSON per line.
+        self.assertEqual((args[0], args[2]), ("--paginate", "--jq"))
+        sha = args[1].split("/commits/", 1)[1].split("/", 1)[0]
+        pages = [{"context": "ci", "state": "success"}] * 150 + self.statuses.get(sha, [])  # 150 newer CI statuses
+        return "".join(json.dumps(st) + "\n" for st in pages if st["context"] == "qc/release")
 
     def status(self, tag: str) -> dict | None:
         found = self.statuses.get(self.sha("engineerfamily", tag), [])
