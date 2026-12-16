@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -14,6 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("health", ROOT / "scripts/vps/health.py")
 health = importlib.util.module_from_spec(_spec)
+sys.modules["health"] = health  # dataclasses look the module up while the file runs
 _spec.loader.exec_module(health)
 
 TH = {k: v for k, v in health.DEFAULTS.items()}
