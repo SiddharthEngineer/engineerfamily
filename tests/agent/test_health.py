@@ -213,6 +213,21 @@ class Diagnose(unittest.TestCase):
         found = [health.Problem("disk", "disk 85% used (cleanup at 80%)", True)]
         return health.diagnose(found, metrics(disk_pct=85), [], state, force)
 
+    def test_spacing_is_saved_before_codex_starts(self) -> None:
+        def killed(argv, **kw):  # systemd stops the tick while Codex runs
+            raise KeyboardInterrupt
+        with mock.patch.object(health.subprocess, "run", killed), self.assertRaises(KeyboardInterrupt):
+            self.run_diagnose({})
+        self.argv = []
+        self.assertIsNone(self.run_diagnose(health.load_state()))  # the next tick still waits 6 h
+        self.assertEqual(self.argv, [])
+
+    def test_prompt_never_asks_for_command_lines(self) -> None:
+        prompt = health.PROMPT.read_text().format(problems="", metrics="", cleaned="")
+        self.assertIn("ps -eo pid,user,rss,comm", prompt)
+        self.assertIn("docker ps -a --format '{{.Names}}", prompt)
+        self.assertNotIn("`ps aux --sort", prompt)
+
     def test_full_access_private_report_and_spacing(self) -> None:
         state: dict = {}
         saved = self.run_diagnose(state)

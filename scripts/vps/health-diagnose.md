@@ -16,7 +16,10 @@ Cleanup rules that already ran this tick (fixed rules; they won't free more unti
 {cleaned}
 
 1. Find what uses the space or memory: `df -h`, `du -xh --max-depth=2` on the biggest directories, `free -m`,
-   `ps aux --sort=-rss | head`, `docker system df -v`, `docker ps -a`, `docker images`, `journalctl --disk-usage`.
+   `ps -eo pid,user,rss,comm --sort=-rss | head`, `docker system df -v`,
+   `docker ps -a --format '{{{{.Names}}}}\t{{{{.Image}}}}\t{{{{.Status}}}}\t{{{{.Size}}}}'`, `docker images`,
+   `journalctl --disk-usage`. Never list process or container command lines or environments (no `ps aux`, `ps -f`,
+   plain `docker ps`, `docker inspect`, `/proc/*/cmdline` or `/proc/*/environ`): they can hold credentials.
 2. You may free space with cleanup that loses nothing anyone needs: caches (`~/.cache/*`, package-manager caches),
    `docker builder prune`, `docker image prune` (unused images only), stopped containers older than a day,
    `journalctl --user --vacuum-time=7d`, and files under `/tmp` owned by `dev` that nobody touched for 3 days.

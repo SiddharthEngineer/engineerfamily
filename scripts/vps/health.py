@@ -468,6 +468,13 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
         log({"rule": "diagnosis-skipped", "why": why})
         return None
     state["last_diagnosis"] = now().isoformat()
+    try:
+        # Saved before Codex starts (callers hold health.lock): if systemd kills the tick mid-diagnosis, the 6 h
+        # spacing still holds, so a new problem can't start another full-access run straight away.
+        save_state(state)
+    except OSError as exc:
+        log({"rule": "diagnosis-skipped", "why": f"could not save its spacing ({type(exc).__name__})"})
+        return None
     prompt = PROMPT.read_text().format(
         problems="\n".join(f"- {p.key}: {p.summary}" for p in found) or "- none",
         metrics=json.dumps(asdict(m)),
