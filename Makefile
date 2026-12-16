@@ -14,7 +14,8 @@
 	preprod-applypilot-db-init preprod-applypilot-up preprod-applypilot-logs \
 	shell-app shell-streamlit \
 	prod-release deploy-prod check-github-cli \
-	prod-changes db-backup db-restore-test db-r2
+	prod-changes db-backup db-restore-test db-r2 \
+	qc-approve qc-verify release-status gate
 
 # Prod and preprod targets always act on the deploy checkouts in /srv, wherever make runs from (e.g. the dev clone
 # in ~/src). Those checkouts hold the untracked .env and htpasswd files and sit next to the pinned Strelitzia
@@ -105,6 +106,12 @@ help:
 	@echo "    prod-release     Ship the newest tag (or v=X.Y.Z) and its pins to prod, then promote what moved (asks; dry=1 previews)"
 	@echo "    deploy-prod      Deploy a tag to prod without promoting, for rollbacks (e.g. make deploy-prod ref=v1.4.2)"
 	@echo "    prod-changes     Show what the next prod deploy would ship (engineerfamily since the last full release, each child from prod to its pin; v=X.Y.Z)"
+	@echo "    qc-approve       v=<tag> [report=<url>]: on the VPS after browser QC, record that preprod ran <tag>'s pinned batch"
+	@echo "    qc-verify        v=<tag>: check the QC receipt matches <tag> and its pins (prod-release does this too)"
+	@echo "    release-status   Newest tag, pre-release and full release of engineerfamily, strelitzia, wordle and xmas-gifts"
+	@echo ""
+	@echo "  Agent tooling:"
+	@echo "    gate             plan=<path> [plan_only=1]: risk gate (agents/gate.toml) on this branch's diff, or the plan alone"
 	@echo ""
 	@echo "  Utilities:"
 	@echo "    shell-app        Open shell in app container"
@@ -331,7 +338,7 @@ preprod-applypilot-up: preprod-strelitzia-up
 preprod-applypilot-logs: preprod-strelitzia-logs
 
 # ─── Releases ────────────────────────────────────────────
-# The runner tags every PR merge (vX.Y.Z) and keeps a vX.Y pre-release on GitHub (agent-runner `versions`).
+# scripts/agent/versions.py sync tags CI-green merges (vX.Y.Z) and keeps a vX.Y pre-release on GitHub; prod-release runs it.
 #   make prod-release [v=X.Y.Z] [dry=1] → move components.toml to the children's newest tags (one release-pins PR, which
 #                                         gets the next tag), or the newest tag (or vX.Y.Z) as tagged; deploy it to prod,
 #                                         then promote its release and each moved child's to full
@@ -358,6 +365,29 @@ prod-release:
 deploy-prod:
 	@test -n "$(ref)" || (echo "Usage: make deploy-prod ref=v1.2.3" && exit 1)
 	@PROD_DIR=$(PROD_DIR) bash $(CURDIR)/scripts/deploy-prod.sh '$(ref)'
+
+# scripts/agent/qc_receipt.py: approve (on the VPS, after browser QC of `preprod-deploy ref=<tag> pinned=1`) writes
+# ~/.local/state/engineerfamily/qc/approved-<tag>.json from the /srv preprod checkouts; verify checks it against <tag>.
+qc-approve:
+	@test -n "$(v)" || (echo "Usage: make qc-approve v=vX.Y.Z [report=<url>]" && exit 1)
+	@PREPROD_DIR=$(PREPROD_DIR) STRELITZIA_PREPROD_DIR=$(STRELITZIA_PREPROD_DIR) WORDLE_PREPROD_DIR=$(WORDLE_PREPROD_DIR) \
+		XMAS_PREPROD_DIR=$(XMAS_PREPROD_DIR) \
+		python3 $(CURDIR)/scripts/agent/qc_receipt.py approve v$(patsubst v%,%,$(v)) $(if $(report),--report '$(report)')
+
+qc-verify:
+	@test -n "$(v)" || (echo "Usage: make qc-verify v=vX.Y.Z" && exit 1)
+	@python3 $(CURDIR)/scripts/agent/qc_receipt.py verify v$(patsubst v%,%,$(v))
+
+# Read-only: scripts/agent/versions.py status for each repo in agents/release.toml.
+release-status:
+	@rc=0; for r in engineerfamily strelitzia wordle xmas-gifts; do \
+		echo "── $$r"; python3 $(CURDIR)/scripts/agent/versions.py status $$r || rc=1; \
+	done; exit $$rc
+
+# Read-only: scripts/agent/gate.py on the current branch (from the directory make runs in), or the plan alone.
+gate:
+	@test -n "$(plan)" || (echo "Usage: make gate plan=agents/plans/<slug>.md [plan_only=1]" && exit 1)
+	@python3 $(CURDIR)/scripts/agent/gate.py '$(plan)' $(if $(filter 1 yes true,$(plan_only)),--plan)
 
 check-github-cli:
 	@if [ -z "$(GH)" ] || [ ! -x "$(GH)" ]; then \

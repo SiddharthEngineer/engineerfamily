@@ -4,14 +4,15 @@
 #
 #   PROD='docker compose -p engineerfamily …' [GH=gh] scripts/prod-release.sh [--dry-run] [vX.Y.Z]
 #
-# 1. agent-runner versions sync for engineerfamily, strelitzia, wordle and xmas-gifts (exit 3 or 4: stop, see ROADMAP M4).
+# 1. scripts/agent/versions.py sync for engineerfamily, strelitzia, wordle and xmas-gifts (exit 3 or 4: stop, see ROADMAP M4).
 # 2. scripts/prod-changes.sh --plan [vX.Y.Z]. With no vX.Y.Z, each child without `hold` whose newest tag is newer than
 #    main's pin moves (the target is main); else the newest vX.Y.Z tag, or the given one, with its pins as tagged.
 #    Older than prod's tag: refused (roll back with make deploy-prod ref=…). Nothing moved: "Nothing to ship."
 # 3. The prod-changes preview and one `Ship … to prod? [y/N]`.
 # 3b. Pins moved: a release/pins-<UTC time> branch from origin/main with each move (components.py set), one
-#    "Release pins: …" PR (label release-pins), gh pr checks --watch, gh pr merge --merge, then versions sync
-#    engineerfamily tags the merge: that tag ships. Red CI or a failed merge stops here, naming the PR.
+#    "Release pins: …" PR (label release-pins), gh pr checks --watch, gh pr merge --merge, then the merge commit's push
+#    CI (gh run watch) and versions sync engineerfamily, which tags the merge: that tag is the candidate for browser QC.
+#    Red CI or a failed merge stops here, naming the PR.
 # 4. An unversioned call stops at candidate preparation. An explicit tag must pass the QC approval check before VPS deployment.
 # 5. Health checks (6 tries, $HEALTH_WAIT s apart, default 10).
 # 6. Only then: versions promote engineerfamily <tag>, and versions promote <child> <pin> for each child whose pin moved.
@@ -29,7 +30,7 @@ tag=
 for arg in "$@"; do
     case $arg in
         --dry-run) dry=1 ;;
-        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "usage: scripts/prod-release.sh [--dry-run] [vX.Y.Z]" >&2; exit 2 ;;
         *) tag=v${arg#v} ;;
     esac
@@ -37,18 +38,21 @@ done
 : "${PROD:?set PROD to the prod docker compose command (make prod-release passes it)}"
 
 die() { echo "prod-release: $*" >&2; exit 1; }
+agent=${EF_AGENT_DIR:-$PWD/scripts/agent}   # versions.py and qc_receipt.py (tests/prod-release-test.sh points it at stubs)
+versions() { python3 "$agent/versions.py" "$@"; }
+qc_receipt() { python3 "$agent/qc_receipt.py" "$@"; }
 
 # ─── 1. tags and pre-releases up to date ────────────────
 sync_args=()
 [ "$dry" = 0 ] || sync_args=(--dry-run)
 for repo in engineerfamily strelitzia wordle xmas-gifts; do
     rc=0
-    agent-runner versions sync "$repo" ${sync_args[@]+"${sync_args[@]}"} || rc=$?
+    versions sync "$repo" ${sync_args[@]+"${sync_args[@]}"} || rc=$?
     case $rc in
         0) ;;
-        3) die "$repo is waiting for a promote: tag the commit prod runs and run agent-runner versions promote $repo <tag> (ROADMAP M4)" ;;
-        4) die "$repo is not set up for releases (no clone, runner.toml or [release]; ROADMAP M4)" ;;
-        *) die "agent-runner versions sync $repo failed (exit $rc)" ;;
+        3) die "$repo is waiting for a promote: tag the commit prod runs and run scripts/agent/versions.py promote $repo <tag> (ROADMAP M4)" ;;
+        4) die "$repo is not set up for releases (no clone, or not in agents/release.toml; ROADMAP M4)" ;;
+        *) die "versions.py sync $repo failed (exit $rc)" ;;
     esac
 done
 
@@ -96,7 +100,7 @@ bash scripts/prod-changes.sh ${asked:+"$asked"}
 echo
 promotes=()     # "repo tag": engineerfamily unless prod already runs its (promoted) tag, and each moved child
 [ "$site_rel" = same ] || [ "$tag" = main ] || promotes+=("engineerfamily $tag")
-runner_repo() { case $1 in wishlists) echo xmas-gifts ;; *) echo "$1" ;; esac; }  # component → agent-runner repo
+runner_repo() { case $1 in wishlists) echo xmas-gifts ;; *) echo "$1" ;; esac; }  # component → agents/release.toml repo
 for m in ${moved[@]+"${moved[@]}"}; do promotes+=("$(runner_repo "${m%%$'\t'*}") ${m#*$'\t'}"); done
 if [ "$dry" = 1 ]; then
     echo "Dry run. Would run:"
@@ -106,17 +110,18 @@ if [ "$dry" = 1 ]; then
         echo "  git commit -am \"$release_title\"; git push origin HEAD:refs/heads/$release_branch"
         echo "  $gh pr create --repo $site_repo --base main --head $release_branch --label release-pins --title \"$release_title\""
         echo "  $gh pr checks <pr> --watch --fail-fast; $gh pr merge <pr> --merge --delete-branch"
-        echo "  agent-runner versions sync engineerfamily   (tags the merge: <new tag>)"
+        echo "  $gh run watch <the merge's push CI run> --exit-status"
+        echo "  scripts/agent/versions.py sync engineerfamily   (tags the merge: <new tag>)"
         tag="<new tag>"
     fi
     if [ -z "$asked" ]; then
         echo "  Stage $tag for browser QC, then run make prod-release v=$tag after approval."
         exit 0
     fi
-    echo "  agent-runner qc --verify-release $tag"
+    echo "  scripts/agent/qc_receipt.py verify $tag"
     echo "  scripts/deploy-prod.sh $tag   (git push --force origin <$tag>:prod; sudo engineerfamily-deploy deploy prod; status prod)"
     echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health, $site/wishlists/api/health"
-    for p in ${promotes[@]+"${promotes[@]}"}; do echo "  agent-runner versions promote $p"; done
+    for p in ${promotes[@]+"${promotes[@]}"}; do echo "  scripts/agent/versions.py promote $p"; done
     exit 0
 fi
 if [ "$tag" = main ]; then
@@ -157,15 +162,24 @@ if [ "$tag" = main ]; then
         || die "CI on release-pins PR #$pr is not green ($url); nothing deployed or promoted"
     "$gh" pr merge "$pr" --repo "$site_repo" --merge --delete-branch \
         || die "merging release-pins PR #$pr failed ($url); nothing deployed or promoted"
-    agent-runner versions sync engineerfamily || die "PR #$pr merged, but agent-runner versions sync engineerfamily failed; nothing deployed. Run it, then make prod-release"
-    git fetch -q --prune --tags origin
     merge=$("$gh" pr view "$pr" --repo "$site_repo" --json mergeCommit --jq '.mergeCommit.oid // empty') || merge=
     [ -n "$merge" ] || die "PR #$pr merged, but gh can't name its merge commit; nothing deployed. Run make prod-release v=<its tag>"
+    # versions sync tags a merge only once its push CI is green: wait for that run, then tag the candidate here.
+    echo "→ PR #$pr merged as ${merge:0:12}: waiting for its push CI"
+    run=
+    for _ in $(seq 60); do
+        run=$("$gh" run list --repo "$site_repo" --workflow CI --commit "$merge" --event push \
+            --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null) || run=
+        [ -z "$run" ] || break
+        sleep 5
+    done
+    [ -n "$run" ] || die "PR #$pr merged, but no push CI run started on ${merge:0:12}; nothing deployed. Once it is green: scripts/agent/versions.py sync engineerfamily, then make prod-release"
+    "$gh" run watch "$run" --repo "$site_repo" --exit-status >/dev/null \
+        || die "push CI on PR #$pr's merge ${merge:0:12} is not green; nothing tagged, deployed or promoted"
+    versions sync engineerfamily || die "PR #$pr merged, but versions.py sync engineerfamily failed; nothing deployed. Run it, then make prod-release"
+    git fetch -q --prune --tags origin
     tag=$(git tag --points-at "$merge" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true
-    if [ -z "$tag" ]; then
-        printf 'Pins PR #%s merged. The runner will tag the candidate after base CI passes. Stage that tag for browser QC.\n' "$pr"
-        exit 0
-    fi
+    [ -n "$tag" ] || die "PR #$pr merged and its CI is green, but versions.py sync engineerfamily made no tag on ${merge:0:12}; nothing deployed"
     echo "→ PR #$pr merged as $tag"
     promotes=("engineerfamily $tag" ${promotes[@]+"${promotes[@]}"})
 fi
@@ -176,7 +190,7 @@ if [ -z "$asked" ]; then
 ' "$tag" "$tag"
     exit 0
 fi
-agent-runner qc --verify-release "$tag" || die "browser QC approval is missing or does not match $tag and its pins"
+qc_receipt verify "$tag" || die "browser QC approval is missing or does not match $tag and its pins"
 bash scripts/deploy-prod.sh "$tag" || die "deploying $tag failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
 
 # ─── 5. health ──────────────────────────────────────────
@@ -209,8 +223,8 @@ check "$site/healthz" http_200 "$site/healthz" \
 # ─── 6. promote what moved ──────────────────────────────
 for i in "${!promotes[@]}"; do
     # shellcheck disable=SC2086  # "repo tag"
-    agent-runner versions promote ${promotes[$i]} || {
-        left=$(printf 'agent-runner versions promote %s; ' "${promotes[@]:$i}")
+    versions promote ${promotes[$i]} || {
+        left=$(printf 'scripts/agent/versions.py promote %s; ' "${promotes[@]:$i}")
         die "$tag is on prod, but a promote failed. Still to run: ${left%; }"
     }
 done
