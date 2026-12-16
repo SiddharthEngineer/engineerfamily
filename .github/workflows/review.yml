@@ -49,6 +49,7 @@ jobs:
         run: gh pr edit "$PR" --remove-label review --remove-label review-ok --remove-label review-changes || true
 
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: true
@@ -70,3 +71,13 @@ jobs:
           claude_args: >-
             --model claude-opus-5-5
             --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr edit:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(python3 scripts/agent/gate.py:*),mcp__github_inline_comment__create_inline_comment"
+
+      # The action hides Claude's output, so a failed run shows only "is_error:true". Print the result line alone (an
+      # auth, model or usage-limit message), never the transcript.
+      - name: Show why Claude failed
+        if: failure() && steps.claude.outputs.execution_file != ''
+        env:
+          FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          msg=$(jq -r '[.[] | select(.type == "result")][-1] | (.result // ((.errors // []) | map(tostring) | join("; "))) + " (fields: " + (keys | join(",")) + ")"' "$FILE" 2>/dev/null | head -c 800)
+          echo "::error::Claude did not review this PR: ${msg:-no result message in $FILE}"
