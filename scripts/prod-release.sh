@@ -168,19 +168,26 @@ if [ "$tag" = main ]; then
         --title "$release_title" --body "Made by \`make prod-release\`: moves components.toml to the children's newest tags. Merging it tags the release that ships to prod.") \
         || die "gh pr create failed; $release_branch is pushed, nothing deployed"
     pr=${url##*/}
-    echo "→ PR #$pr $url: waiting for CI"
-    for _ in $(seq 30); do
-        n=$("$gh" pr checks "$pr" --repo "$site_repo" --json name --jq length 2>/dev/null) || n=0
-        [ "${n:-0}" -gt 0 ] && break
-        sleep 2
+    # Wait for CI, never for Review: the ef-review job reviews the children's code this PR ships, and its verdict (or
+    # its failure to run, or a runner that is offline and leaves it queued) is reported below, never a gate here. Merge
+    # only on a passing check from the CI workflow and no other non-Review check pending or failed.
+    echo "→ PR #$pr $url: waiting for CI (not Review)"
+    ci_jq='[.[] | select(.workflow != "Review")] as $c
+        | [$c[] | select(.bucket == "fail" or .bucket == "cancel") | .name] as $red
+        | if ($red | length) > 0 then "red " + ($red | join(", "))
+          elif any($c[]; .bucket == "pending") or ([$c[] | select(.workflow == "CI" and .bucket == "pass")] | length) == 0
+          then "wait" else "green" end'
+    ci=wait
+    for _ in $(seq "${CI_WAIT_TRIES:-90}"); do
+        ci=$("$gh" pr checks "$pr" --repo "$site_repo" --json name,workflow,bucket --jq "$ci_jq" 2>/dev/null) || true
+        case $ci in green | red*) break ;; *) ci=wait ;; esac
+        sleep "${CI_WAIT_SECS:-20}"
     done
-    # Wait for every check, then gate on all but the Review workflow: the ef-review job reviewed the children's code
-    # this PR ships, and its verdict (or its failure to run) is reported below, never a gate here.
-    "$gh" pr checks "$pr" --repo "$site_repo" --watch >/dev/null 2>&1 || true
-    red=$("$gh" pr checks "$pr" --repo "$site_repo" --json name,workflow,bucket \
-        --jq '[.[] | select(.workflow != "Review" and .bucket != "pass" and .bucket != "skipping") | .name] | join(", ")') \
-        || die "can't read the checks on release-pins PR #$pr ($url); nothing deployed or promoted"
-    [ -z "$red" ] || die "CI on release-pins PR #$pr is not green ($red; $url); nothing deployed or promoted"
+    case $ci in
+        green) ;;
+        red*) die "CI on release-pins PR #$pr is not green (${ci#red }; $url); nothing deployed or promoted" ;;
+        *) die "no passing CI on release-pins PR #$pr after waiting ($url); nothing deployed or promoted" ;;
+    esac
     rv=$("$gh" pr view "$pr" --repo "$site_repo" --json labels \
         --jq '[.labels[].name | select(test("^(review|claude|codex)-(ok|changes)$"))] | join(", ")' 2>/dev/null) || rv=
     echo "→ PR #$pr review: ${rv:-none (a reviewer did not run; see the PR)}"

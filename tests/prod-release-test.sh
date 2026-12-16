@@ -62,8 +62,9 @@ export STRELITZIA_DEV_DIR=$tmp/dev-Strelitzia WORDLE_DEV_DIR=$tmp/dev-Wordle
 export STRELITZIA_PROD_DIR=$tmp/Strelitzia-prod WORDLE_PROD_DIR=$tmp/Wordle-prod
 
 # Stubs: each logs its call to $CALLS. FAKE_RELEASE is prod's full release; FAKE_SYNC_FAIL a repo whose sync exits 3;
-# FAKE_CURL_FAIL a URL part that never answers; FAKE_CI_RED makes the release-pins PR's CI fail, FAKE_REVIEW_RED its
-# Review check (advisory: never a gate). `gh pr merge`
+# FAKE_CURL_FAIL a URL part that never answers. `gh pr checks --json` runs the script's own --jq filter (real jq) on
+# FAKE_CHECKS: by default CI passed and Review is still pending, as with an offline ef-review runner (never a gate);
+# FAKE_CI_RED fails CI. `gh pr merge`
 # really merges the PR's branch into $EF_ORIGIN's main, and `versions sync engineerfamily` tags an untagged release-pins
 # merge there with $FAKE_NEXT_TAG, as the real one would once push CI is green. FAKE_PUSH_CI_RED fails `gh run watch`.
 mkdir "$tmp/bin"
@@ -77,9 +78,9 @@ case "$1 $2" in
     "run list") if [[ " $* " == *" --event "* ]]; then echo 42; else echo 41; fi ;;
     "pr create") arg --head "$@" >"$CALLS.head"; echo "https://github.com/SiddharthEngineer/engineerfamily/pull/99" ;;
     "pr checks")
-        if [[ " $* " == *",workflow,"* ]]; then [ -z "${FAKE_CI_RED:-}" ] || echo validate
-        elif [[ " $* " == *" --json "* ]]; then echo 1
-        elif [ -n "${FAKE_CI_RED:-}${FAKE_REVIEW_RED:-}" ]; then exit 1; fi ;;
+        ci=pass; [ -z "${FAKE_CI_RED:-}" ] || ci=fail
+        checks=${FAKE_CHECKS:-'[{"name":"validate","workflow":"CI","bucket":"'$ci'"},{"name":"review","workflow":"Review","bucket":"pending"}]'}
+        jq -r "$(arg --jq "$@")" <<<"$checks" ;;
     "pr merge")
         branch=$(cat "$CALLS.head") d=$(mktemp -d)
         git clone -q "$EF_ORIGIN" "$d/c"
@@ -257,11 +258,19 @@ expect i "worktree removed" [ "$(git -C "$tmp/dev-ef" worktree list | wc -l)" = 
 git -C "$tmp/ef.git" for-each-ref --format='%(refname:short)' 'refs/heads/release/' | xargs -r git -C "$tmp/ef.git" branch -qD
 echo "ok  (i) red CI: stops at the PR, nothing deployed or promoted"
 
+# (i2) only Review reported, no CI check: never merged as if CI had passed.
+CI_WAIT_TRIES=2 CI_WAIT_SECS=0 FAKE_CHECKS='[{"name":"review","workflow":"Review","bucket":"pass"}]' release y
+expect i2 "exit non-zero" [ "$rc" != 0 ]
+expect i2 "names the PR" has "no passing CI on release-pins PR #99"
+expect i2 "not merged" [ "$(calls 'gh pr merge')$(git -C "$tmp/ef.git" rev-parse main)" = "0$main_before" ]
+git -C "$tmp/ef.git" for-each-ref --format='%(refname:short)' 'refs/heads/release/' | xargs -r git -C "$tmp/ef.git" branch -qD
+echo "ok  (i2) no CI check: stops at the PR, nothing merged"
+
 # (j) the release: one PR changing only Strelitzia's tag line, merged, tagged v1.3.0, deployed, then promoted. Its
-# Review check fails (FAKE_REVIEW_RED): advisory, so the release still goes ahead.
-FAKE_REVIEW_RED=1 release y
+# Review check never finishes (the fake's default): advisory, so the release still goes ahead.
+release y
 expect j "exit 0" [ "$rc" = 0 ]
-expect j "red Review is no gate" has "→ PR #99 review: claude-ok, codex-ok, review-ok"
+expect j "pending Review is no gate" has "→ PR #99 review: claude-ok, codex-ok, review-ok"
 expect j "prompt" has "Prepare a candidate (Release pins: strelitzia v1.2.0)? [y/N]"
 expect j "one PR" [ "$(calls 'gh pr create')$(calls 'gh pr merge 99 --repo SiddharthEngineer/engineerfamily --merge --delete-branch')" = 11 ]
 expect j "title and label" [ "$(calls 'gh pr create .*--label release-pins --title Release pins: strelitzia v1.2.0 ')" = 1 ]
