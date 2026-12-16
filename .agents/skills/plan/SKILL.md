@@ -8,20 +8,19 @@ description: Plan an Engineer Family feature or fix with the owner and write a f
 Planning is always done **with the owner**. The output is one plan file that a fresh session, on any machine (VPS, PC
 or laptop), can implement with `/implement` without this conversation.
 
-## 1. Ask how it lands, first
-Before reading code, ask (AskUserQuestion, recommended option first):
-- **Landing:**
-  - `direct`: validated commits fast-forward onto `main`. For docs, plans, tests and small, reversible changes inside the
-    limits in AGENTS.md "Landing changes". It's the fastest route, but nothing is on preprod until someone deploys it.
-  - `pr`: a PR. The reviewer Action reviews it, and it merges after review and green CI.
-  - `pr+qc`: a PR labelled `qc-requested`, so the next `/qc` run deploys it to preprod and tests it in the browser
-    before it merges. The default for anything a user can see.
+## 1. Ask the route, first
+Before reading code, ask (AskUserQuestion, recommended option first; the default is AGENTS.md "Routes"):
+- **Route** (AGENTS.md "Routes"), which sets the rest unless the owner overrides a step:
+  - `fast`: validated commits go straight onto `main` (`Landing: direct`, any size), no review, no QC; deploy with
+    `make prod-release qc=skip` if the owner wants it on prod.
+  - `standard`: a PR (`Landing: pr`), merged after `review-ok` and green CI; no browser QC.
+  - `careful`: a PR labelled `qc-requested` (`Landing: pr+qc`), PR QC, then release QC before prod.
+- **Deploy when landed:** `none` (default), `preprod` (put it there for the owner to look at) or `prod` (the owner
+  wants `/implement` to ship it as the last step, by the route's prod command).
 - **Merge:** for a PR, does the implementer merge once review, CI (and QC) are green (`auto`), or wait for the owner
   (`hold`)? Default `hold` for `review` risk, `auto` for `low`.
-- **Preview now?** Should `/implement` put the branch on preprod as soon as it's pushed (`/preprod`), so the owner can
-  look before QC? Default no.
 
-Record the answers in the plan header (§4). `/implement` follows them without asking again.
+Record the answers in the plan header (§4). `/implement` follows them without asking again, and never adds steps.
 
 ## 2. Understand (ask, don't assume)
 - If `$ARGUMENTS` is an issue number, read it: `gh issue view <n> --repo SiddharthEngineer/engineerfamily`.
@@ -49,9 +48,10 @@ Record the answers in the plan header (§4). `/implement` follows them without a
 # Plan: <Title>
 **Status:** ❌ Not started | 🔄 In progress | ✅ Complete (YYYY-MM-DD)
 **Risk:** low | review (one-line reason)
-**Landing:** direct | pr | pr+qc
+**Route:** fast | standard | careful (+ any overrides the owner chose, e.g. "standard, QC the PR")
+**Landing:** direct | pr | pr+qc (from the route)
 **Merge:** auto | hold (PRs only)
-**Preview:** no | yes (deploy the branch to preprod when pushed)
+**Deploy:** none | preprod | prod (when landed)
 **Issue:** #n (optional)
 **Depends on:** <slug> (optional)
 
@@ -86,7 +86,7 @@ Success means a command printed something checkable, never "looks good". Each ta
 Never put personal data (resume text, contact details, DB rows) in a plan.
 
 ## 5. Register and hand off
-1. Add a row to the **Active** table in `agents/ROADMAP.md` (ID, initiative, plan link, risk, landing, status ⏳).
+1. Add a row to the **Active** table in `agents/ROADMAP.md` (ID, initiative, plan link, risk, landing or route, status ⏳).
 2. Commit the plan and ROADMAP row and push them to `main` (a docs-only direct landing), so any machine can pick
    the plan up.
 3. Ask: implement now in this session (`/implement agents/plans/<slug>.md`), or later from any machine? For split plans,

@@ -12,6 +12,9 @@ If the browser needs a QC Google account, hand off sign-in to the owner inside t
 You own preprod for the whole run: deploy, test, report, take it down. Ask nothing the owner already decided. Ask
 before replacing a preprod someone else is using (`/preprod` covers that).
 
+QC only reports. Never fix code, push, re-tag or re-pin what you test, even a one-line fix: a failure goes in the
+report and to the owner, who picks the next route (AGENTS.md "Routes"). QC never deploys prod.
+
 ## 1. Pick the batch
 - **No arguments:** every open PR labelled `qc-requested`, in engineerfamily and in the child repos named in
   `components.toml` (`gh pr list --repo <repo> --label qc-requested --json number,title,headRefName,url`). Drop drafts

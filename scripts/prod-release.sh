@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Ship engineerfamily to prod with its components.toml pins, then promote every release it moved. The user's command
-# (make prod-release [v=X.Y.Z] [dry=1]); agents never run it outside tests/prod-release-test.sh.
+# Ship engineerfamily to prod with its components.toml pins, then promote every release it moved. The owner's command
+# (make prod-release [v=X.Y.Z] [dry=1] [qc=skip]); an agent runs it only when the owner's message in that session asks
+# for this deploy, on the tag and route it confirmed (AGENTS.md "Routes").
 #
-#   PROD='docker compose -p engineerfamily …' [GH=gh] scripts/prod-release.sh [--dry-run] [vX.Y.Z]
+#   PROD='docker compose -p engineerfamily …' [GH=gh] scripts/prod-release.sh [--dry-run] [--skip-qc] [vX.Y.Z]
+#
+# --skip-qc (the `fast` route) ships without a browser QC receipt: with no vX.Y.Z it also deploys the candidate (or the
+# newest tag) instead of stopping for QC, and it records the skip (qc_receipt.py skip <tag>) before deploying.
 #
 # 1. scripts/agent/versions.py sync for engineerfamily, strelitzia, wordle and xmas-gifts (exit 3 or 4: stop, see ROADMAP M4).
 # 2. scripts/prod-changes.sh --plan [vX.Y.Z]. With no vX.Y.Z, each child without `hold` whose newest tag is newer than
@@ -26,12 +30,14 @@ site_repo=SiddharthEngineer/engineerfamily
 site=https://engineerfamily.net
 health_wait=${HEALTH_WAIT:-10}
 dry=0
+skip_qc=0
 tag=
 for arg in "$@"; do
     case $arg in
         --dry-run) dry=1 ;;
-        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        -*) echo "usage: scripts/prod-release.sh [--dry-run] [vX.Y.Z]" >&2; exit 2 ;;
+        --skip-qc) skip_qc=1 ;;
+        -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "usage: scripts/prod-release.sh [--dry-run] [--skip-qc] [vX.Y.Z]" >&2; exit 2 ;;
         *) tag=v${arg#v} ;;
     esac
 done
@@ -64,6 +70,10 @@ if [ -n "$tag" ]; then
 fi
 
 asked=$tag    # the v= tag, if any; the plan below sets $tag to what ships (a tag, or main)
+stop_for_qc=0 # no v= and QC not skipped: prepare the candidate, then stop so it can be browser-QCed
+[ -n "$asked" ] || [ "$skip_qc" = 1 ] || stop_for_qc=1
+no_qc=        # " without browser QC" in the prompt and summary when QC is skipped
+[ "$skip_qc" = 0 ] || no_qc=" without browser QC"
 plan=$(bash scripts/prod-changes.sh --plan ${asked:+"$asked"}) || die "scripts/prod-changes.sh --plan $asked failed"
 prod_tag=
 site_rel=
@@ -114,23 +124,29 @@ if [ "$dry" = 1 ]; then
         echo "  scripts/agent/versions.py sync engineerfamily   (tags the merge: <new tag>)"
         tag="<new tag>"
     fi
-    if [ -z "$asked" ]; then
+    if [ "$stop_for_qc" = 1 ]; then
         echo "  Stage $tag for browser QC, then run make prod-release v=$tag after approval."
         exit 0
     fi
-    echo "  scripts/agent/qc_receipt.py verify $tag"
+    if [ "$skip_qc" = 1 ]; then
+        echo "  scripts/agent/qc_receipt.py skip $tag   (no browser QC: recorded, not checked)"
+    else
+        echo "  scripts/agent/qc_receipt.py verify $tag"
+    fi
     echo "  scripts/deploy-prod.sh $tag   (git push --force origin <$tag>:prod; sudo engineerfamily-deploy deploy prod; status prod)"
     echo "  health checks: $site/healthz, strelitzia api/health (in its container), $site/strelitzia/privacy, $site/wordle/api/health, $site/wishlists/api/health"
     for p in ${promotes[@]+"${promotes[@]}"}; do echo "  scripts/agent/versions.py promote $p"; done
     exit 0
 fi
-if [ "$tag" = main ]; then
+if [ "$tag" = main ] && [ "$skip_qc" = 1 ]; then
+    printf 'Prepare a candidate (%s) and ship it to prod without browser QC? [y/N] ' "$release_title"
+elif [ "$tag" = main ]; then
     printf 'Prepare a candidate (%s)? [y/N] ' "$release_title"
-elif [ -z "$asked" ]; then
+elif [ "$stop_for_qc" = 1 ]; then
     printf 'Candidate %s is ready for browser QC. After approval, run make prod-release v=%s.\n' "$tag" "$tag"
     exit 0
 else
-    printf 'Ship %s to prod? [y/N] ' "$tag"
+    printf 'Ship %s to prod%s? [y/N] ' "$tag" "$no_qc"
 fi
 read -r answer || answer=
 case $answer in y|Y|yes) ;; *) echo "Not shipped."; exit 1 ;; esac
@@ -185,12 +201,16 @@ if [ "$tag" = main ]; then
 fi
 
 # ─── 4. deploy ──────────────────────────────────────────
-if [ -z "$asked" ]; then
-    printf 'Candidate %s is ready for browser QC. After approval, run make prod-release v=%s.
-' "$tag" "$tag"
+if [ "$stop_for_qc" = 1 ]; then
+    printf 'Candidate %s is ready for browser QC. After approval, run make prod-release v=%s.\n' "$tag" "$tag"
     exit 0
 fi
-qc_receipt verify "$tag" || die "browser QC approval is missing or does not match $tag and its pins"
+if [ "$skip_qc" = 1 ]; then
+    echo "→ $tag ships without browser QC (qc=skip, the owner's call)"
+    qc_receipt skip "$tag" || die "could not record that $tag skipped browser QC; nothing deployed"
+else
+    qc_receipt verify "$tag" || die "browser QC approval is missing or does not match $tag and its pins"
+fi
 bash scripts/deploy-prod.sh "$tag" || die "deploying $tag failed; nothing promoted. Roll back: make deploy-prod ref=$prod_tag"
 
 # ─── 5. health ──────────────────────────────────────────
@@ -229,4 +249,4 @@ for i in "${!promotes[@]}"; do
     }
 done
 summary=$(for p in ${pins[@]+"${pins[@]}"}; do echo "$p"; done | paste -sd, - | sed 's/,/, /g')
-echo "✓ $tag on prod${summary:+: $summary}"
+echo "✓ $tag on prod${summary:+: $summary}${no_qc:+ ($tag shipped${no_qc})}"

@@ -103,7 +103,7 @@ help:
 	@echo "    preprod-wishlists-seed     member=<email>: seed the preprod Wishlists demo data for that member"
 	@echo ""
 	@echo "  Releases:"
-	@echo "    prod-release     Ship the newest tag (or v=X.Y.Z) and its pins to prod, then promote what moved (asks; dry=1 previews)"
+	@echo "    prod-release     Ship the newest tag (or v=X.Y.Z) and its pins to prod, then promote what moved (asks; dry=1 previews; qc=skip ships without browser QC)"
 	@echo "    deploy-prod      Deploy a tag to prod without promoting, for rollbacks (e.g. make deploy-prod ref=v1.4.2)"
 	@echo "    prod-changes     Show what the next prod deploy would ship (engineerfamily since the last full release, each child from prod to its pin; v=X.Y.Z)"
 	@echo "    qc-approve       v=<tag> [report=<url>]: on the VPS after browser QC, record that preprod ran <tag>'s pinned batch"
@@ -343,7 +343,8 @@ preprod-applypilot-logs: preprod-strelitzia-logs
 #                                         gets the next tag), or the newest tag (or vX.Y.Z) as tagged; deploy it to prod,
 #                                         then promote its release and each moved child's to full
 #   make deploy-prod ref=vX.Y.Z    → deploy a tag (children at its pins) without promoting anything: rollbacks
-# Both are the user's; agents never run them.
+# Both are the owner's: an agent runs one only when the owner's message in that session asks for it (AGENTS.md "Routes").
+#   make prod-release ... qc=skip  → the `fast` route: ship without a browser QC receipt (recorded by qc_receipt.py skip)
 
 # Read-only: what prod-release would ship next (main with the children at their newest tags, or the newest tag, or
 # v=X.Y.Z), with PR links: engineerfamily since prod's release, and each child from what prod runs to its new pin.
@@ -358,7 +359,7 @@ prod-release:
 	@$(MAKE) check-github-cli
 	@PROD='$(PROD)' PROD_DIR=$(PROD_DIR) GH='$(GH)' STRELITZIA_PROD_DIR=$(STRELITZIA_PROD_DIR) WORDLE_PROD_DIR=$(WORDLE_PROD_DIR) \
 		XMAS_PROD_DIR=$(XMAS_PROD_DIR) \
-		bash $(CURDIR)/scripts/prod-release.sh $(if $(filter 1 yes true,$(dry)),--dry-run) $(if $(v),v$(patsubst v%,%,$(v)))
+		bash $(CURDIR)/scripts/prod-release.sh $(if $(filter 1 yes true,$(dry)),--dry-run) $(if $(filter skip,$(qc)),--skip-qc) $(if $(v),v$(patsubst v%,%,$(v)))
 
 # scripts/deploy-prod.sh, on the VPS (no GitHub workflow): moves origin/prod to the tag, runs
 # sudo /usr/local/sbin/engineerfamily-deploy deploy prod, checks the checkout and status.

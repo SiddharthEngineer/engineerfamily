@@ -10,8 +10,9 @@ and if it's labelled `qc-requested` it also has `qc-passed`. Show the owner what
 `gh pr merge <n> --merge --delete-branch` once the owner says so (or the plan says `Merge: auto`).
 
 **Work on a branch:**
-1. Read the plan if there is one, and AGENTS.md "Landing changes". If the plan has no `**Landing:**` line, or there
-   is no plan, ask: `direct`, `pr` or `pr+qc`, and `Merge: auto | hold`.
+1. Read the plan if there is one, and AGENTS.md "Routes" and "Landing changes". If the plan has no `**Route:**` line,
+   or there is no plan, confirm the route first (`fast`, `standard` or `careful`, plus `Merge: auto | hold`), in one
+   line with what you will and won't do. Landing never deploys unless the owner asked for that too (`/deploy`).
 2. `scripts/validate.sh`, and review the final diff against `origin/main`. Run the gate when there's a plan (`make gate
    plan=<plan>`).
 3. Land as `/implement` §3 describes. Report the commit or PR link and the next step.

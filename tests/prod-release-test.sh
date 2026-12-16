@@ -319,3 +319,32 @@ for bad in "$(git -C "$EF_ORIGIN" rev-parse 'v1.0.0^{commit}')" nope; do
     expect m "prod unmoved" [ "$(git -C "$EF_ORIGIN" rev-parse prod)" = "$(git -C "$EF_ORIGIN" rev-parse 'v1.1.0^{commit}')" ]
 done
 echo "ok  (m) deploy-prod.sh: a tag deploys without promoting; a sha or unknown ref is refused"
+
+# (n) qc=skip with v=: no receipt check, the skip is recorded before the deploy, and the prompt and summary say so.
+FAKE_RELEASE=v1.1.0 release y --skip-qc v1.4.0
+expect n "exit 0" [ "$rc" = 0 ]
+expect n "prompt" has "Ship v1.4.0 to prod without browser QC? [y/N]"
+expect n "no receipt check" [ "$(calls 'qc_receipt verify')" = 0 ]
+expect n "skip recorded before deploy" [ "$(grep -n -e 'qc_receipt skip v1.4.0' -e 'ef-deploy deploy' "$CALLS" | cut -d: -f2- | head -n 1)" = "qc_receipt skip v1.4.0" ]
+expect n "deploy v1.4.0" deployed v1.4.0
+expect n "summary" has "(v1.4.0 shipped without browser QC)"
+echo "ok  (n) qc=skip v=: ships without a receipt check, records the skip"
+
+# (o) qc=skip without v=, Wordle v1.0.2 newer than main's pin: the dry run lists the deploy (no QC stop), then the real
+# run makes the release-pins PR, tags v1.5.0 and ships it in one go.
+commit "$tmp/work-Wordle" "wordle three (#6)" v1.0.2
+git -C "$tmp/work-Wordle" push -q --tags origin main
+FAKE_RELEASE=v1.4.0 release y --dry-run --skip-qc
+expect o "dry exit 0" [ "$rc" = 0 ]
+expect o "dry: no QC stop" lacks "Stage <new tag> for browser QC"
+expect o "dry: lists skip and deploy" has "qc_receipt.py skip <new tag>"
+expect o "dry: nothing made" [ "$(calls 'ef-deploy')$(calls 'gh pr ')" = 00 ]
+FAKE_RELEASE=v1.4.0 FAKE_NEXT_TAG=v1.5.0 release y --skip-qc
+expect o "exit 0" [ "$rc" = 0 ]
+expect o "prompt" has "Prepare a candidate (Release pins: wordle v1.0.2) and ship it to prod without browser QC? [y/N]"
+expect o "one PR" [ "$(calls 'gh pr create')$(calls 'gh pr merge')" = 11 ]
+expect o "no candidate stop" lacks "is ready for browser QC"
+expect o "skip recorded" [ "$(calls 'qc_receipt skip v1.5.0')$(calls 'qc_receipt verify')" = 10 ]
+expect o "deploy v1.5.0" deployed v1.5.0
+expect o "promotes" [ "$(calls 'versions promote engineerfamily v1.5.0')$(calls 'versions promote wordle v1.0.2')" = 11 ]
+echo "ok  (o) qc=skip without v=: release-pins PR, tag, deploy in one run"

@@ -4,6 +4,11 @@
 Usage:
   qc_receipt.py approve <tag> [--report <url>]   (on the VPS, after browser QC of a pinned batch; make qc-approve)
   qc_receipt.py verify <tag>                     (prod-release.sh before deploying; make qc-verify)
+  qc_receipt.py skip <tag>                       (prod-release.sh --skip-qc: the owner shipped <tag> without QC)
+  qc_receipt.py skipped <tag>                    (exit 0 and print the record if <tag> shipped without QC)
+
+skip writes $EF_STATE/qc/skipped-<tag>.json ({tag, skipped_at}) so a prod tag that never had browser QC stays visible:
+prod-changes prints it, and verify names it when it refuses.
 
 approve checks that the preprod site checkout's HEAD is <tag>'s commit on origin and that every child checkout is at
 the commit its components.toml pin names, then writes the HEAD of each preprod checkout to
@@ -132,12 +137,36 @@ def approve(tag: str, report: str | None) -> int:
     return 0
 
 
+def skip_path(tag: str) -> Path:
+    return state_dir() / "qc" / f"skipped-{tag}.json"
+
+
+def skip(tag: str) -> int:
+    check_tag(tag)
+    path = skip_path(tag)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    record = {"tag": tag, "skipped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    print(f"recorded: {tag} ships without browser QC ({path})")
+    return 0
+
+
+def skipped(tag: str) -> int:
+    check_tag(tag)
+    path = skip_path(tag)
+    if not path.is_file():
+        return 1
+    print(f"{tag} shipped without browser QC on {json.loads(path.read_text(encoding='utf-8'))['skipped_at']}")
+    return 0
+
+
 def verify(tag: str) -> int:
     check_tag(tag)
     candidates = [receipt_path(tag), old_state_dir() / "qc" / f"approved-{tag}.json"]
     receipt = next((p for p in candidates if p.is_file()), None)
     if receipt is None:
-        raise Fail(f"no approved browser QC receipt for {tag}")
+        why = " (it shipped with qc=skip)" if skip_path(tag).is_file() else ""
+        raise Fail(f"no approved browser QC receipt for {tag}{why}")
     approval = json.loads(receipt.read_text(encoding="utf-8"))
     site = versions.entry("engineerfamily")["clone"]
     if not site.is_dir():
@@ -156,11 +185,13 @@ def main(argv: list[str]) -> int:
     a = sub.add_parser("approve")
     a.add_argument("tag")
     a.add_argument("--report", help="link to the QC report or issue")
-    v = sub.add_parser("verify")
-    v.add_argument("tag")
+    for name in ("verify", "skip", "skipped"):
+        sub.add_parser(name).add_argument("tag")
     args = p.parse_args(argv)
     try:
-        return approve(args.tag, args.report) if args.cmd == "approve" else verify(args.tag)
+        if args.cmd == "approve":
+            return approve(args.tag, args.report)
+        return {"verify": verify, "skip": skip, "skipped": skipped}[args.cmd](args.tag)
     except (Fail, versions.Fail, OSError, ValueError, KeyError, AttributeError) as exc:
         print(f"qc_receipt: {exc}", file=sys.stderr)
         return 1

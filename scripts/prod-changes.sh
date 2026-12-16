@@ -161,6 +161,9 @@ else
     else
         echo "engineerfamily: $prod_tag → $target"
     fi
+    # prod's tag went out with qc=skip (scripts/agent/qc_receipt.py skip): say so, so it isn't mistaken for a QCed batch.
+    skip_note=$(python3 "${EF_AGENT_DIR:-$PWD/scripts/agent}/qc_receipt.py" skipped "$prod_tag" 2>/dev/null) || skip_note=
+    [ -z "$skip_note" ] || echo "  note: prod's $skip_note"
     case $rel in
         same) echo "  nothing new" ;;
         older) echo "  older than prod (a rollback is make deploy-prod ref=$target)" ;;

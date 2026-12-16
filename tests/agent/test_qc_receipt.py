@@ -138,3 +138,16 @@ class Receipt(GitTestCase):
     def test_bad_tag_is_refused(self):
         self.assertEqual(self.cli("verify", "main")[0], 1)
         self.assertEqual(self.cli("approve", "v1.2")[0], 1)
+        self.assertEqual(self.cli("skip", "main")[0], 1)
+
+    def test_skip_is_recorded_but_never_approves(self):
+        self.assertEqual(self.cli("skipped", "v2.1.0")[0], 1)
+        code, out = self.cli("skip", "v2.1.0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((self.tmp / "state" / "qc" / "skipped-v2.1.0.json").read_text())["tag"], "v2.1.0")
+        code, out = self.cli("skipped", "v2.1.0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("v2.1.0 shipped without browser QC on ", out)
+        code, out = self.cli("verify", "v2.1.0")
+        self.assertEqual(code, 1)
+        self.assertIn("no approved browser QC receipt for v2.1.0 (it shipped with qc=skip)", out)

@@ -14,8 +14,12 @@ Runs in a session the owner can watch, on any machine with a clone (VPS, PC or l
   - Locate with `grep -n`, then read a line range. Read a whole file only when it's under ~150 lines or you're
     rewriting most of it. Trim output (`| tail -n 40`, `git diff --stat` before `git diff`).
   - For broad questions ("where is X used"), use an Explore subagent and ask for `file:line` answers.
-- No `**Landing:**` line (an older plan)? Ask the owner the three questions in `/plan` §1 once, and write the answers
-  into the plan header.
+- No `**Route:**` line (an older plan)? Ask the owner the questions in `/plan` §1 once, and write the answers into the
+  plan header. An older `**Preview:** yes` means `**Deploy:** preprod`.
+- Before the first push, restate the route in one line (AGENTS.md "Routes"): what you'll land, how, and what you'll
+  deploy. The plan header is the owner's confirmation, so don't wait for another yes unless something differs.
+- Do exactly the route. Anything it doesn't cover (a bug outside the plan, a gate, a failing check you can't fix inside
+  the plan's **Files**): stop and ask.
 
 ## 1. Each task, in order
 1. Implement exactly what the task says, mirroring the patterns it cites. If the plan is wrong or ambiguous, ask.
@@ -40,14 +44,17 @@ Runs in a session the owner can watch, on any machine with a clone (VPS, PC or l
   `gh pr create --repo SiddharthEngineer/engineerfamily --base main` with: summary, plan link, validation output, the
   plan's **Browser QC** steps verbatim, and a `Landing: <pr|pr+qc>, Merge: <auto|hold>` line. For `pr+qc`, add the
   label `qc-requested`. The reviewer Action reviews the PR when it opens.
-- **`Preview: yes`:** after pushing, run `/preprod` with this branch and give the owner the URL.
+- **`Deploy: preprod`:** after pushing, run `/preprod` with this branch and give the owner the URL.
 - **`Merge: auto`:** wait for `gh pr checks <n> --watch --interval 60` (one blocking call, AGENTS.md "Long-running
   commands"), then check once for the `review-ok` label and, for `pr+qc`, the `qc-passed` label. A label that isn't
   there yet means stop and tell the owner; don't loop on it. On `review-changes`, fix the findings on the branch and add the `review` label to re-run the reviewer.
   Merge with `gh pr merge <n> --merge --delete-branch` only when all are green. **`Merge: hold`:** stop and tell the owner
   the PR is ready.
-- A merge deploys nothing. Preprod changes only through `/preprod` or `/qc`, and prod only through the owner's
-  `make prod-release`.
+- **`Deploy: prod`:** once it's on `main` (and merged, for a PR), follow `/deploy` with the plan's route: for `fast` or
+  `standard`, `make prod-release qc=skip` (it tags the merge first if needed); for `careful`, stop after merge and say
+  the next step is `/qc release <tag>`.
+- Otherwise a merge deploys nothing. Preprod changes only through `/preprod`, `/qc` or `/deploy`, and prod only when
+  the plan or the owner's message says so.
 
 ## 4. Report
 The PR link (or the pushed commit), what was validated, what's left for the owner, and what to run next: `/qc` for

@@ -17,11 +17,37 @@ Layout and routing are in `README.md`; how deploys work is in `agents/DEPLOY.md`
 `scripts/validate.sh`: `bash -n` on the scripts, compose `config -q` for local/preprod/prod with `.env.template`, and `nginx -t`
 for each conf. CI runs the same on every PR.
 
+## Routes: agree on one before acting, then never add to it
+Every change or deploy follows a **route** the owner chose in chat. **Default route: `standard`** (the owner changes this
+line, e.g. to `careful` while many people use the site).
+
+| Route | Code lands | Review | Browser QC | Prod deploy |
+|---|---|---|---|---|
+| `fast` | direct push to `main`, any size (validate.sh must pass) | no | no | `make prod-release qc=skip` |
+| `standard` | PR, merges on green CI + `review-ok` | yes | no | `make prod-release qc=skip` |
+| `careful` | PR labelled `qc-requested` | yes | PR QC + release QC | `make prod-release v=<QCed tag>` |
+
+Any step can be overridden ("standard, but QC the PR", "fast, but no deploy"). Deploy is `none`, `preprod` or `prod`.
+- **Confirm first.** Before the first action that changes anything outside the working tree (push, PR, label, merge,
+  tag, preprod, prod), reply with the route and the exact steps, and what you will *not* do:
+  `Route: fast (deploy only). I'll run make prod-release v=v1.9.0 qc=skip on the VPS. No code changes, no QC. Go?`
+  Then wait. Skip the wait only when the owner's message already names both the route and the target ("fast: ship
+  v1.9.0 to prod"); still post the one-line route before starting.
+- **Deploy requests ship code that already exists.** "Deploy", "push it to prod" or "ship that release" never authorize
+  writing, fixing, merging or re-tagging code. If what's asked can't ship as is, stop and say why.
+- **Stop and ask, never expand.** Hitting a gate (a missing QC receipt, red CI, a failed health check), finding a bug, or
+  needing any step outside the confirmed route: stop, report what you found, and offer two or three options (e.g. "ship
+  anyway with `fast`", "QC first", "fix it in a new session with `/plan`"). Bugs found in QC or after a deploy are
+  reported, never fixed in the same turn.
+- **One job per session.** New work the owner raises mid-session (a fix, a feature) gets its own route confirmation; a
+  code change starts a fresh session with `/plan` unless the owner says to do it here.
+
 ## Workflow (skills in `.claude/skills/`, mirrored to `.agents/skills/` for Codex by `scripts/sync-skills.sh`)
 The owner starts workflow agents interactively on the VPS, PC or laptop. GitHub PRs, labels and comments form the queue.
 The VPS health and backup schedules operate independently.
-- `/plan` (with the owner; asks how it lands: `direct`, `pr` or `pr+qc`, `Merge: auto|hold`) → `/implement <plan>` → lands
-  it. `/ship` lands loose work or merges a ready PR. `/status` shows everything open.
+- `/plan` (with the owner; asks the route and `Merge: auto|hold`) → `/implement <plan>` → lands it. `/ship` lands loose
+  work or merges a ready PR. `/deploy` puts existing code on preprod or prod after confirming the route. `/status`
+  shows everything open.
 - **Review:** `.github/workflows/review.yml` reviews every PR when it opens (re-run: add the `review` label) and labels it
   `review-ok` or `review-changes`.
 - **QC:** `/qc`, run in the desktop app on the PC or laptop, deploys every PR labelled `qc-requested` to preprod, tests
@@ -34,12 +60,17 @@ The VPS health and backup schedules operate independently.
   integration branch) and taken down by them when they finish. Underneath, `make preprod-deploy ref=<tag|branch>
   [strelitzia=|wordle=|wishlists=<branch>]` on the VPS (never a sha); `pinned=1` with a site tag stages a release
   batch with its production pins. Agents may deploy and take down preprod whenever the owner has started `/preprod` or
-  `/qc` (owner's standing approval). Prod stays the owner's.
-- **Release QC:** `make prod-release` deploys only a site tag whose pinned batch passed browser QC: `/qc release vX.Y.Z`
-  records the receipt with `make qc-approve v=<tag>` on the VPS.
-- **Prod:** only with the user's explicit go-ahead, every time. `make prod-release [v=X.Y.Z] [dry=1]` ships the newest tag
-  with its `components.toml` pins (one preview, one y/N), health-checks, then promotes the engineerfamily release and each
-  child release whose pin moved. Rollback: `make deploy-prod ref=<previous tag>` (children follow its pins; promotes nothing).
+  `/qc` (owner's standing approval), or when a confirmed route's deploy is `preprod`.
+- **Release QC** (`careful`): `make prod-release v=<tag>` deploys only a site tag whose pinned batch passed browser QC:
+  `/qc release vX.Y.Z` records the receipt with `make qc-approve v=<tag>` on the VPS. `qc=skip` (`fast`, `standard`)
+  ships without one, and records the skip so `make prod-changes` and `make qc-verify` show it.
+- **Prod:** only when the owner's message in this session asks for it, on the tag and route you confirmed (an agent may
+  then run it over `ssh vps`, answering the y/N with `printf 'y\n' |`). `make prod-release [v=X.Y.Z] [dry=1] [qc=skip]`
+  ships a tag with its `components.toml` pins (one preview, one y/N), health-checks, then promotes the engineerfamily
+  release and each child release whose pin moved. With no `v=` it first moves child pins to their newest tags (one
+  release-pins PR, which gets the next tag); without `qc=skip` it then stops for release QC, with `qc=skip` it ships
+  that tag. "Latest code on prod" is `make prod-release qc=skip`. Preview with `dry=1` first and show the owner.
+  Rollback: `make deploy-prod ref=<previous tag>` (children follow its pins; promotes nothing).
   `make prod-changes` shows what will ship. `strelitzia-deploy`/`wordle-deploy` are for hand fixes only.
 - After a deploy, check from outside, through Cloudflare: `curl -s -o /dev/null -w "%{http_code}" https://<host>/`. A check
   against `127.0.0.1:8080` doesn't prove the public hostname routes to the right nginx.
@@ -49,7 +80,9 @@ The VPS health and backup schedules operate independently.
 - Validate before claiming a config works: `scripts/validate.sh`.
 - Never commit server-only files (`.env`, `services/nginx/ssl/`, `.htpasswd*`). Never print secrets.
 - Never `chown`, force-push `main`, drop volumes or databases, or run as root.
-- Prod is the user's: never tag, deploy or restart prod (`prod-release`, `deploy-prod`, `strelitzia-deploy`, `-p engineerfamily`).
+- Prod moves only on the owner's word in this session: `make prod-release`, or `make deploy-prod ref=<tag>` for a
+  rollback, on the confirmed tag and route. Never `strelitzia-deploy`/`wordle-deploy`, restart prod or run
+  `-p engineerfamily` commands unless the owner names that exact command. Tags come only from `versions.py sync`.
 - Make targets act on the `/srv` checkouts wherever they run. Never edit, commit or merge inside `/srv` by hand.
 - Browser testing uses only the Google accounts the owner signed into the QC browser: two admins (the dev test account
   and the owner's own) and one non-admin. Use the dev test account by default, the non-admin for permission checks, and
@@ -71,7 +104,9 @@ session burned most of a 5-hour Codex limit in 38 minutes (2026-12-16). So the w
 Base `main`. `direct` (a fast-forward push after validation) is for docs, plans, ROADMAP, tests and small reversible
 fixes: at most two substantive files and 25 changed lines (plan bookkeeping excluded) that the gate (`make gate`) passes
 as `low`. Auth, permissions, data, CI, deploys, release controls and agent tooling always go through a PR. A PR merges
-after `review-ok`, green CI and, if it asked for QC, `qc-passed`. A merge deploys nothing.
+after `review-ok`, green CI and, if it asked for QC, `qc-passed`. A merge deploys nothing. These are the defaults for
+`standard` and `careful`. The `fast` route, or the owner saying so in chat ("push it direct, no review"), overrides
+them for that change: repeat the override in the route confirmation and put `Route: fast (owner)` in the commit message.
 
 ## Review guidelines (read by the review Action and Codex review)
 - Report only P0 (breaks prod, a security hole, data loss, a secret in the diff) and P1 (a real bug, a broken rule above,

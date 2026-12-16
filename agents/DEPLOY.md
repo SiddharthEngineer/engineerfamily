@@ -110,12 +110,13 @@ with `make prod-release v=<site-tag> dry=1`. The unversioned release command can
 
 #### Prod Deploy
 
-Prod deploys are always a tag, and always the user's call:
+Prod deploys are always a tag, and always the owner's call (AGENTS.md "Routes"; agents use `/deploy` and confirm the route first):
 
 ```bash
 make prod-changes            # read-only: what would ship (v=1.4.3 for another tag)
 make prod-release dry=1      # the same preview, plus the commands prod-release would run; nothing deployed or promoted
 make prod-release            # the children's newest tags via a release-pins PR, or the newest tag; or: v=1.4.3 as tagged
+make prod-release qc=skip    # fast/standard: the same, but ship it without a browser QC receipt (recorded: qc_receipt.py skip)
 ```
 
 One engineerfamily tag is the site's version: its `components.toml` pins say which Strelitzia and Wordle it runs, and one
@@ -291,4 +292,6 @@ Strelitzia with `make strelitzia-deploy`, and for the Wordle solver with `make w
 
 ### Production approval
 
-Run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, run `/qc release <tag>` to stage and test that tag with its pins. After it records approval (`make qc-approve`), run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.
+**`fast` / `standard` (no browser QC):** `make prod-release qc=skip` moves the pins, tags and ships in one run, or `make prod-release v=<tag> qc=skip` ships a tag as is. The skip is recorded in `~/.local/state/engineerfamily/qc/skipped-<tag>.json`; `make prod-changes` notes it while that tag is on prod, and `make qc-verify v=<tag>` names it.
+
+**`careful`:** run `make prod-release` without a version to prepare a candidate with updated child pins when needed. Once base CI is green and the site tag exists, run `/qc release <tag>` to stage and test that tag with its pins. After it records approval (`make qc-approve`), run `make prod-release v=<approved-tag>`. The VPS checks the stored approval against the site tag and all pinned child commits before deploying. Prepare a new candidate and repeat QC if the pins move.
