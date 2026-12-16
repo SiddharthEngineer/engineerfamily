@@ -558,8 +558,6 @@ def main(argv: list[str] | None = None) -> int:
     children, warnings = fetch_children(workdir, moves)
     for name, _, old, new in moves:
         print(f"child {name}: {old or 'new'} -> {new}")
-    for w in warnings:
-        print(f"::warning::{w}")
     prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children)
     results: dict[str, dict] = {}
     failed: dict[str, str] = {}
@@ -590,7 +588,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.dry_run:
         labels = pr_info(args.repo, args.pr)["labels"]
-        verdict = overall(labels, agents, set(failed))
+        # A moved child that could not be fetched was never reviewed: the review is incomplete, never review-ok.
+        verdict = overall(labels, agents, set(failed) | ({"children"} if warnings else set()))
         stale = set(OVERALL) - {verdict} if verdict else {"review-ok"}
         remove_labels(args.repo, args.pr, stale & labels)
         if verdict and verdict not in labels:
@@ -599,9 +598,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # make prod-release waits on this job: on its release-pins PR a failed reviewer is reported, never a red check.
     soft = PINS_LABEL in info["labels"]
+    level = "warning" if soft else "error"
+    for w in warnings:
+        print(f"::{level}::{w} (its code was not reviewed)")
     for agent, reason in sorted(failed.items()):
-        print(f"::{'warning' if soft else 'error'}::{TITLES[agent]} did not run: {reason}")
-    return 1 if failed and not soft else 0
+        print(f"::{level}::{TITLES[agent]} did not run: {reason}")
+    return 1 if (failed or warnings) and not soft else 0
 
 
 if __name__ == "__main__":

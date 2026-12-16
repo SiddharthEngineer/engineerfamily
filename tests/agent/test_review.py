@@ -191,7 +191,8 @@ class Main(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.moves: list = []
-        for name, fn in (("pin_moves", lambda *a: self.moves), ("fetch_children", lambda *a: ("", []))):
+        self.child_warnings: list[str] = []
+        for name, fn in (("pin_moves", lambda *a: self.moves), ("fetch_children", lambda *a: ("", self.child_warnings))):
             p = mock.patch.object(review, name, side_effect=fn)
             p.start()
             self.addCleanup(p.stop)
@@ -269,14 +270,27 @@ class Main(unittest.TestCase):
         self.assertTrue(all(c[:2] == ["pr", "view"] for c in self.calls))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_release_pins_failure_is_a_warning(self) -> None:
         self.labels = {"release-pins"}
         code, out = self.run_main({"claude": lambda *a: GOOD, "codex": self.fail})
         self.assertEqual(code, 0)  # make prod-release waits on this job: never a red check
         self.assertIn("::warning::Codex review did not run", out)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_unfetched_child_blocks_review_ok(self) -> None:
+        self.child_warnings = ["kid v1.0.0 -> v1.1.0: could not fetch (gone)"]
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 1)
+        self.assertIn("::error::kid v1.0.0 -> v1.1.0: could not fetch", out)
+        self.assertIn("claude-ok", self.labels)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_unfetched_child_on_release_pins_is_a_warning(self) -> None:
+        self.labels = {"release-pins"}
+        self.child_warnings = ["kid: could not fetch"]
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::kid: could not fetch", out)
         self.assertNotIn("review-ok", self.labels)
 
     def test_child_findings_go_in_the_body(self) -> None:
@@ -350,3 +364,7 @@ class Children(unittest.TestCase):
     def test_no_moves_no_section(self) -> None:
         self.assertEqual(review.fetch_children(self.site, []), ("", []))
         self.assertNotIn("child repo", review.build_prompt("o/site", 1, "t", "main", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

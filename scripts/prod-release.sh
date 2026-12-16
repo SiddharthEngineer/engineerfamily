@@ -174,9 +174,13 @@ if [ "$tag" = main ]; then
         [ "${n:-0}" -gt 0 ] && break
         sleep 2
     done
-    "$gh" pr checks "$pr" --repo "$site_repo" --watch --fail-fast >/dev/null \
-        || die "CI on release-pins PR #$pr is not green ($url); nothing deployed or promoted"
-    # The ef-review job reviewed the children's code that this PR ships; its verdict is reported, never a gate here.
+    # Wait for every check, then gate on all but the Review workflow: the ef-review job reviewed the children's code
+    # this PR ships, and its verdict (or its failure to run) is reported below, never a gate here.
+    "$gh" pr checks "$pr" --repo "$site_repo" --watch >/dev/null 2>&1 || true
+    red=$("$gh" pr checks "$pr" --repo "$site_repo" --json name,workflow,bucket \
+        --jq '[.[] | select(.workflow != "Review" and .bucket != "pass" and .bucket != "skipping") | .name] | join(", ")') \
+        || die "can't read the checks on release-pins PR #$pr ($url); nothing deployed or promoted"
+    [ -z "$red" ] || die "CI on release-pins PR #$pr is not green ($red; $url); nothing deployed or promoted"
     rv=$("$gh" pr view "$pr" --repo "$site_repo" --json labels \
         --jq '[.labels[].name | select(test("^(review|claude|codex)-(ok|changes)$"))] | join(", ")' 2>/dev/null) || rv=
     echo "→ PR #$pr review: ${rv:-none (a reviewer did not run; see the PR)}"
