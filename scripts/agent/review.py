@@ -15,6 +15,13 @@ reason only (never a transcript or a secret), and a failed run never sets `revie
 Agents get no GitHub token: their environment is an allowlist (HOME, PATH, ...) plus CLAUDE_CODE_OAUTH_TOKEN for
 Claude, read from the environment or ~/.config/ef-review/env (KEY=VALUE, mode 600). Codex uses its ChatGPT sign-in in
 ~/.codex/auth.json. --dry-run posts nothing and changes no labels: it prints what it would post. Standard library only.
+
+Pin moves: when the PR changes a `tag` in components.toml, the driver (not the agents) clones each moved child repo
+(public, no token) into .ef-review/children/<name>/ at its new tag and writes <name>.diff (commit log, --stat and diff
+from the old tag), and the prompt asks the agents to review that child code too. Child findings go in the review body
+(GitHub only takes inline comments on the PR's own diff). On a `release-pins` PR (made by `make prod-release`, which
+waits on this job) a reviewer that fails is a warning, not a failed job, so it never blocks a release: the verdict is
+reported, review-ok is still never set without every review.
 """
 
 from __future__ import annotations
@@ -24,10 +31,12 @@ import concurrent.futures
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +64,10 @@ ENV_KEEP = ("HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "TERM", "TMPDIR
 ENV_FILE = Path.home() / ".config" / "ef-review" / "env"
 TIMEOUT = int(os.environ.get("EF_REVIEW_TIMEOUT", "1500"))  # seconds per agent
 BODY_LIMIT = 20000
+CHILDREN = Path(".ef-review") / "children"  # inside the PR checkout, so both agents can read it
+DIFF_LIMIT = 400_000  # bytes of child diff handed to the agents; the rest is cut with a note
+PINS_LABEL = "release-pins"
+CHILD_URL = "https://github.com/{repo}"  # public child repos; tests point it at a local path
 
 SCHEMA = {
     "type": "object",
@@ -245,9 +258,103 @@ def agent_env(agent: str, base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def build_prompt(repo: str, pr: int, title: str, base: str, body: str) -> str:
+def build_prompt(repo: str, pr: int, title: str, base: str, body: str, children: str = "") -> str:
     body = (body or "")[:BODY_LIMIT] or "(empty)"
-    return PROMPT.read_text().format(repo=repo, pr=pr, title=title, base=base, body=body)
+    return PROMPT.read_text().format(repo=repo, pr=pr, title=title, base=base, body=body, children=children)
+
+
+# --- child repos whose pins the PR moves -------------------------------------------------------------------------
+
+def git(*args: str, cwd: Path, timeout: int = 300) -> str:
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        raise RuntimeError(f"git {args[0]} failed: {(p.stderr.strip().splitlines() or ['?'])[-1][:200]}")
+    return p.stdout
+
+
+def rmtree(path: Path) -> None:
+    """Remove a tree, read-only git objects included (they stop shutil.rmtree on Windows)."""
+    def fix(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    if path.exists():
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=fix)
+        else:
+            shutil.rmtree(path, onerror=fix)
+
+
+def components_at(workdir: Path, ref: str) -> dict:
+    try:
+        data = tomllib.loads(git("show", f"{ref}:components.toml", cwd=workdir))
+    except (RuntimeError, tomllib.TOMLDecodeError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict)}
+
+
+def pin_moves(workdir: Path, base: str) -> list[tuple[str, str, str | None, str]]:
+    """(name, repo, old tag or None, new tag) for each components.toml tag the PR changes."""
+    try:
+        merge_base = git("merge-base", f"origin/{base}", "HEAD", cwd=workdir).strip()
+    except RuntimeError:
+        return []
+    old, new = components_at(workdir, merge_base), components_at(workdir, "HEAD")
+    moves = []
+    for name, comp in new.items():
+        tag, repo = comp.get("tag"), comp.get("repo")
+        before = (old.get(name) or {}).get("tag")
+        if isinstance(tag, str) and isinstance(repo, str) and tag != before:
+            moves.append((name, repo, before if isinstance(before, str) else None, tag))
+    return moves
+
+
+def fetch_children(workdir: Path, moves: list[tuple[str, str, str | None, str]]) -> tuple[str, list[str]]:
+    """Clone each moved child at its new tag and write its diff; returns (the prompt section, warnings)."""
+    if not moves:
+        return "", []
+    root = workdir / CHILDREN
+    rmtree(workdir / CHILDREN.parent)
+    root.mkdir(parents=True)
+    exclude = workdir / ".git" / "info" / "exclude"
+    if exclude.parent.is_dir() and ".ef-review/" not in (exclude.read_text() if exclude.exists() else ""):
+        with exclude.open("a") as f:
+            f.write("\n.ef-review/\n")
+    lines, warnings = [], []
+    for name, repo, old, new in moves:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[a-z][a-z0-9-]*", name):
+            warnings.append(f"{name}: unexpected repo {repo!r}, not fetched")
+            continue
+        dest = root / name
+        try:
+            git("clone", "-q", "--filter=blob:none", "--no-checkout", CHILD_URL.format(repo=repo), str(dest), cwd=workdir)
+            git("fetch", "-q", "--tags", "origin", cwd=dest)
+            git("checkout", "-q", "--detach", f"refs/tags/{new}", cwd=dest)
+            if old:
+                text = (f"# {name} ({repo}) {old} -> {new}\n\n## Commits\n"
+                        + git("log", "--oneline", "--no-decorate", f"{old}..{new}", cwd=dest)
+                        + "\n## Files\n" + git("diff", "--stat", old, new, cwd=dest)
+                        + "\n## Diff\n" + git("diff", old, new, cwd=dest))
+            else:
+                text = f"# {name} ({repo}) is new at {new}: there is no old tag; read the source.\n"
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            rmtree(dest)
+            warnings.append(f"{name} {old or '(new)'} -> {new}: could not fetch ({e})")
+            continue
+        rmtree(dest / ".git")
+        if len(text) > DIFF_LIMIT:
+            text = text[:DIFF_LIMIT] + f"\n\n[cut at {DIFF_LIMIT} bytes: read the rest in the source folder]\n"
+        (root / f"{name}.diff").write_text(text)
+        lines.append(f"- {name} ({repo}): {old or 'new'} -> {new}. Changes: `{CHILDREN.as_posix()}/{name}.diff`; source at "
+                     f"{new}: `{CHILDREN.as_posix()}/{name}/`.")
+    section = ["", "This PR moves child repo pins in components.toml, so it ships their code to prod. Review that code",
+               "too, with the same P0/P1 bar and the child's own AGENTS.md or CLAUDE.md (in its source folder) for its",
+               "rules. Start with each .diff file (commit log, files, diff), then read the changed files around it.",
+               f"For a finding in child code, set `path` to `{CHILDREN.as_posix()}/<name>/<file>` and `line` to the line in the new",
+               "tag's file. Name each child you reviewed in the summary.", *lines]
+    if warnings:
+        section += ["Could not be fetched (say so in the summary; their code was not reviewed):",
+                    *[f"- {w}" for w in warnings]]
+    return "\n".join(section) + "\n", warnings
 
 
 def claude_cmd() -> list[str]:
@@ -348,15 +455,23 @@ def overall(labels: set[str], requested: tuple[str, ...], failed: set[str]) -> s
     return None
 
 
+def is_child(finding: dict) -> bool:
+    return finding["path"].startswith(f"{CHILDREN.as_posix()}/")
+
+
 def review_body(agent: str, result: dict, inline: bool) -> str:
+    """inline: the PR-diff findings went as inline comments (child findings are always listed here)."""
     verdict = "no P0/P1 findings" if result["verdict"] == "ok" else f"{len(result['findings'])} P0/P1 finding(s)"
     lines = [f"## {TITLES[agent]}: {verdict}", "", result["summary"].strip()]
-    if result["findings"] and not inline:
+    listed = [f for f in result["findings"] if is_child(f) or not inline]
+    shown = [f for f in result["findings"] if not is_child(f) and inline]
+    if listed:
         lines += ["", "### Findings"]
-        lines += [f"- **{f['severity']}** `{f['path']}:{f['line']}`: {f['body'].strip()}" for f in result["findings"]]
-    elif result["findings"]:
+        lines += [f"- **{f['severity']}** `{f['path'].removeprefix(f'{CHILDREN.as_posix()}/')}:{f['line']}`: {f['body'].strip()}"
+                  for f in listed]
+    if shown:
         lines += ["", "### Findings (inline)"]
-        lines += [f"- **{f['severity']}** `{f['path']}:{f['line']}`" for f in result["findings"]]
+        lines += [f"- **{f['severity']}** `{f['path']}:{f['line']}`" for f in shown]
     if result["browser_checks"]:
         lines += ["", "### Browser checks for /qc"] + [f"- {c.strip()}" for c in result["browser_checks"]]
     lines += ["", f"<sub>{TITLES[agent]} on the ef-review runner (scripts/agent/review.py).</sub>"]
@@ -400,7 +515,8 @@ def post_review(repo: str, pr: int, sha: str, agent: str, result: dict) -> None:
     """One PR review with inline comments; if GitHub refuses a comment's line (not in the diff), post the findings in
     the body instead."""
     comments = [{"path": f["path"], "line": f["line"], "side": "RIGHT",
-                 "body": f"**{f['severity']}** ({TITLES[agent]}): {f['body'].strip()}"} for f in result["findings"]]
+                 "body": f"**{f['severity']}** ({TITLES[agent]}): {f['body'].strip()}"}
+                for f in result["findings"] if not is_child(f)]
     payload = {"commit_id": sha, "event": "COMMENT", "body": review_body(agent, result, inline=bool(comments)),
                "comments": comments}
     p = gh("api", "-X", "POST", f"repos/{repo}/pulls/{pr}/reviews", "--input", "-", input=json.dumps(payload),
@@ -437,8 +553,14 @@ def main(argv: list[str] | None = None) -> int:
             clear.add(args.label)
         remove_labels(args.repo, args.pr, clear & info["labels"])
 
-    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", info.get("baseRefName") or "main",
-                          info.get("body") or "")
+    base = info.get("baseRefName") or "main"
+    moves = pin_moves(workdir, base)
+    children, warnings = fetch_children(workdir, moves)
+    for name, _, old, new in moves:
+        print(f"child {name}: {old or 'new'} -> {new}")
+    for w in warnings:
+        print(f"::warning::{w}")
+    prompt = build_prompt(args.repo, args.pr, info.get("title") or "", base, info.get("body") or "", children)
     results: dict[str, dict] = {}
     failed: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(agents)) as pool:
@@ -475,9 +597,11 @@ def main(argv: list[str] | None = None) -> int:
             add_label(args.repo, args.pr, verdict)
         print(f"overall: {verdict or 'none (not every requested review finished)'}")
 
+    # make prod-release waits on this job: on its release-pins PR a failed reviewer is reported, never a red check.
+    soft = PINS_LABEL in info["labels"]
     for agent, reason in sorted(failed.items()):
-        print(f"::error::{TITLES[agent]} did not run: {reason}")
-    return 1 if failed else 0
+        print(f"::{'warning' if soft else 'error'}::{TITLES[agent]} did not run: {reason}")
+    return 1 if failed and not soft else 0
 
 
 if __name__ == "__main__":

@@ -54,6 +54,8 @@ The VPS health and backup schedules operate independently.
   with the label `review` (both), `review-claude` or `review-codex`. Each agent posts a review and labels
   `<agent>-ok|<agent>-changes`; the overall label is `review-changes` if any says changes, else `review-ok` once
   every requested agent is ok. A reviewer that fails (sign-in, usage limit) fails the job and sets no `review-ok`.
+  A PR that moves `components.toml` pins also gets each moved child's code (old tag to new tag) reviewed. On
+  `make prod-release`'s `release-pins` PR the verdict is only reported and a failed reviewer is a warning, not a gate.
 - **QC:** `/qc`, run in the desktop app on the PC or laptop, deploys every PR labelled `qc-requested` to preprod, tests
   it in the built-in browser, comments a verdict, labels it `qc-passed` or `qc-failed`, and takes preprod down.
 - Labels: `qc-requested`, `qc-passed`, `qc-failed`, `on-preprod` (what preprod runs now), `review`, `review-claude`,

@@ -176,6 +176,10 @@ if [ "$tag" = main ]; then
     done
     "$gh" pr checks "$pr" --repo "$site_repo" --watch --fail-fast >/dev/null \
         || die "CI on release-pins PR #$pr is not green ($url); nothing deployed or promoted"
+    # The ef-review job reviewed the children's code that this PR ships; its verdict is reported, never a gate here.
+    rv=$("$gh" pr view "$pr" --repo "$site_repo" --json labels \
+        --jq '[.labels[].name | select(test("^(review|claude|codex)-(ok|changes)$"))] | join(", ")' 2>/dev/null) || rv=
+    echo "→ PR #$pr review: ${rv:-none (a reviewer did not run; see the PR)}"
     "$gh" pr merge "$pr" --repo "$site_repo" --merge --delete-branch \
         || die "merging release-pins PR #$pr failed ($url); nothing deployed or promoted"
     merge=$("$gh" pr view "$pr" --repo "$site_repo" --json mergeCommit --jq '.mergeCommit.oid // empty') || merge=

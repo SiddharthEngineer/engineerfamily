@@ -9,7 +9,7 @@ Steps:
 3. If the PR body below links a plan in `agents/plans/`, read it and check the diff does what its tasks say and nothing
    outside its **Files** lines, and that each task's Validate really proves it. If `scripts/agent/gate.py` exists, run
    `python3 scripts/agent/gate.py <plan> --base origin/{base}` and put its risk verdict (tier and reasons) in the summary.
-
+{children}
 Report only findings that matter:
 - P0: breaks prod, a security hole, data loss, a secret in the diff.
 - P1: a real bug, a broken rule in AGENTS.md, a missing migration or validation step, a weakened or deleted test.

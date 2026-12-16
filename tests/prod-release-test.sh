@@ -82,7 +82,7 @@ case "$1 $2" in
         git -C "$d/c" merge -q --no-ff -m "Merge pull request #99 from SiddharthEngineer/$branch" "origin/$branch"
         git -C "$d/c" push -q origin main ":$branch"
         rm -rf "$d" ;;
-    "pr view") git -C "$EF_ORIGIN" rev-parse main ;;
+    "pr view") if [[ " $* " == *" labels "* ]]; then echo "claude-ok, codex-ok, review-ok"; else git -C "$EF_ORIGIN" rev-parse main; fi ;;
     "run watch") [ -z "${FAKE_PUSH_CI_RED:-}" ] || exit 1 ;;
     "api "*|"label create") ;;
     *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
