@@ -1,5 +1,5 @@
 # Plan: Nightly prod database backups
-**Status:** 🟡 Code done 2026-12-07; R2 bucket, token and timer install are the owner's (scripts/vps/README.md)
+**Status:** ✅ 2026-12-16: R2 set up, timer installed 2026-12-08, nightly sets in R2 (#113)
 **Risk:** review (new VPS timer that reads prod Postgres; restore runbook)
 
 ## Goal
@@ -35,7 +35,7 @@ table row counts beside prod's (counts only), removes the container. `BACKUP_CON
 **What:** oneshot service running `/srv/engineerfamily-prod/scripts/backup-db.sh`; timer `*-*-* 03:30:00 UTC`,
 `Persistent=true`, `RandomizedDelaySec=10m`. README: install steps (linger, copy units, enable, check).
 **Validate:** `systemd-analyze verify` on the VPS → no errors.
-**Status:** ✅ (2026-12-07, 598c413; install pending, owner)
+**Status:** ✅ (2026-12-07, 598c413; timer installed 2026-12-08)
 
 ### Task 3: Restore runbook
 **Runs:** unattended
@@ -62,7 +62,7 @@ a set; incomplete sets over a day old go too; a set a bucket lock holds is kept 
 lock, no lifecycle rule, token.
 **Validate:** `python3 tests/r2_test.py` (AWS vectors, fake S3 that verifies signatures) and the R2 cases in
 `tests/backup-test.sh`; live: `make db-r2` → `R2 ok`, `make db-restore-test db=wishlists set=r2` → `restore ok`.
-**Status:** ✅ code (2026-12-07); live check after the owner's R2 setup
+**Status:** ✅ code (2026-12-07); live: nightly R2 sets since 2026-12-08
 
 ## Validation
 - `scripts/validate.sh` passes (includes `backup-test` and `r2 test`).
