@@ -56,6 +56,17 @@ The VPS health and backup schedules operate independently.
   the owner's own account only when a step names it. Never sign in, sign out or type a password yourself.
 - When a plan task finishes: set its Status in the plan and the ROADMAP row. Git history and PRs are the changelog.
 
+## Long-running commands (builds, deploys, `npm ci`, test suites, CI)
+Every check on a running command is a model call that resends the whole conversation: a 40 s poll loop on a 200k-token
+session burned most of a 5-hour Codex limit in 38 minutes (2026-12-16). So the waiting happens in the shell, not the model:
+- Run it as **one** blocking call with the longest timeout the tool allows (Claude Code: Bash `timeout` up to 600000 or
+  `run_in_background` and wait for the notification; Codex: one `exec_command` with a long timeout). Send the output to a
+  log and return only its tail: `<cmd> > /tmp/<job>.log 2>&1; s=$?; tail -n 40 /tmp/<job>.log; exit $s`.
+- CI: `gh pr checks <n> --watch --interval 60` or `gh run watch <id> --exit-status --interval 60`, as that one call.
+- Never poll: no empty `write_stdin`, `wait` or `sleep` loops, no repeated `gh pr checks` or log reads to see how it's
+  going. If the tool hands back before the job ends, wait again for the longest time it allows, not seconds.
+- Still not done after ~20 minutes: stop, tell the owner what's running and how to check it, and end the turn.
+
 ## Landing changes
 Base `main`. `direct` (a fast-forward push after validation) is for docs, plans, ROADMAP, tests and small reversible
 fixes: at most two substantive files and 25 changed lines (plan bookkeeping excluded) that the gate (`make gate`) passes

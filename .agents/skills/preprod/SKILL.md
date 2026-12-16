@@ -38,8 +38,10 @@ On the VPS, omit the SSH wrapper.
      a `qc/<stamp>` branch there. Pass it as `strelitzia=<branch>`, `wordle=<branch>` or `wishlists=<branch>`. Children
      you don't name float on their newest tag.
 3. **Deploy:** From the desktop shell, run `ssh -o BatchMode=yes -o ConnectTimeout=8 vps 'make -C ~/src/engineerfamily preprod-deploy ref=<ref>'`
-   with any child overrides inside the remote command. For release QC use `ref=<tag> pinned=1`. Keep the SSH command
-   running until the build exits, then check its exit status.
+   with any child overrides inside the remote command. For release QC use `ref=<tag> pinned=1`. The build takes
+   minutes: run it as one blocking call that logs and returns only the tail and the exit status (AGENTS.md
+   "Long-running commands"), e.g. `ssh … vps 'make -C ~/src/engineerfamily preprod-deploy ref=<ref> > /tmp/preprod-deploy.log
+   2>&1; s=$?; tail -n 40 /tmp/preprod-deploy.log; exit $s'`. Don't check on it while it runs.
 4. **Verify it's really what you asked for.** These checks have to pass before anyone tests:
    - On the VPS, `git -C /srv/engineerfamily-preprod rev-parse HEAD` and the equivalent command in each child's
      `/srv/<Repo>-preprod` show the intended commits. For a release, resolve the site tag and every tag in that site's

@@ -41,8 +41,9 @@ Runs in a session the owner can watch, on any machine with a clone (VPS, PC or l
   plan's **Browser QC** steps verbatim, and a `Landing: <pr|pr+qc>, Merge: <auto|hold>` line. For `pr+qc`, add the
   label `qc-requested`. The reviewer Action reviews the PR when it opens.
 - **`Preview: yes`:** after pushing, run `/preprod` with this branch and give the owner the URL.
-- **`Merge: auto`:** wait for `gh pr checks <n> --watch`, the `review-ok` label and, for `pr+qc`, the `qc-passed`
-  label. On `review-changes`, fix the findings on the branch and add the `review` label to re-run the reviewer.
+- **`Merge: auto`:** wait for `gh pr checks <n> --watch --interval 60` (one blocking call, AGENTS.md "Long-running
+  commands"), then check once for the `review-ok` label and, for `pr+qc`, the `qc-passed` label. A label that isn't
+  there yet means stop and tell the owner; don't loop on it. On `review-changes`, fix the findings on the branch and add the `review` label to re-run the reviewer.
   Merge with `gh pr merge <n> --merge --delete-branch` only when all are green. **`Merge: hold`:** stop and tell the owner
   the PR is ready.
 - A merge deploys nothing. Preprod changes only through `/preprod` or `/qc`, and prod only through the owner's
