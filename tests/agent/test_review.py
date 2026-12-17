@@ -190,6 +190,22 @@ class Main(unittest.TestCase):
         patch = mock.patch.object(review, "gh", side_effect=self.gh)
         patch.start()
         self.addCleanup(patch.stop)
+        self.moves: list = []
+        self.child_warnings: list[str] = []
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        for name, fn in (("diff_base", lambda *a: "b" * 40), ("pin_moves", self.fake_moves),
+                         ("make_scratch", lambda *a: Path(scratch.name) / ".ef-review-x"),
+                         ("rmtree", lambda *a: None),
+                         ("fetch_children", lambda *a: ("", self.child_warnings))):
+            p = mock.patch.object(review, name, side_effect=fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def fake_moves(self, *a):
+        if isinstance(self.moves, Exception):
+            raise self.moves
+        return self.moves
 
     def gh(self, *args, input=None, check=True):
         self.calls.append(list(args))
@@ -262,6 +278,189 @@ class Main(unittest.TestCase):
         self.assertIn("would post the Claude review", out)
         self.assertEqual(self.reviews, [])
         self.assertTrue(all(c[:2] == ["pr", "view"] for c in self.calls))
+
+
+    def test_release_pins_failure_is_a_warning(self) -> None:
+        self.labels = {"release-pins"}
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": self.fail})
+        self.assertEqual(code, 0)  # make prod-release waits on this job: never a red check
+        self.assertIn("::warning::Codex review did not run", out)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_unfetched_child_blocks_review_ok(self) -> None:
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.child_warnings = ["kid v1.0.0 -> v1.1.0: could not fetch (gone)"]
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 1)
+        self.assertIn("::error::kid v1.0.0 -> v1.1.0: could not fetch", out)
+        self.assertEqual(len(self.reviews), 2)  # both reviews still posted
+        self.assertFalse({"claude-ok", "codex-ok", "review-ok"} & self.labels)  # an incomplete review earns no -ok
+
+    def test_rerun_after_unfetched_child_needs_every_agent_again(self) -> None:
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.child_warnings = ["kid v1.0.0 -> v1.1.0: could not fetch (gone)"]
+        self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.child_warnings = []  # the child fetches now, but only Codex is re-run
+        self.labels.add("review-codex")
+        self.run_main({"codex": lambda *a: GOOD}, "--label", "review-codex")
+        self.assertIn("codex-ok", self.labels)
+        self.assertNotIn("claude-ok", self.labels)
+        self.assertNotIn("review-ok", self.labels)
+        self.run_main({"claude": lambda *a: GOOD}, "--label", "review-claude")
+        self.assertIn("review-ok", self.labels)
+
+    def test_unfetched_child_keeps_changes(self) -> None:
+        self.child_warnings = ["kid: could not fetch"]
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.run_main({"claude": lambda *a: BAD, "codex": lambda *a: GOOD})
+        self.assertIn("claude-changes", self.labels)
+        self.assertIn("review-changes", self.labels)
+
+    def test_unfetched_child_on_release_pins_is_a_warning(self) -> None:
+        self.labels = {"release-pins"}
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.child_warnings = ["kid: could not fetch"]
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::kid: could not fetch", out)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_unknown_pin_moves_block_review_ok(self) -> None:
+        self.moves = RuntimeError("components.toml at HEAD does not parse")
+        code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 1)
+        self.assertIn("::error::could not tell which child pins this PR moves", out)
+        self.assertNotIn("review-ok", self.labels)
+
+    def test_child_findings_go_in_the_body(self) -> None:
+        child = {"path": ".ef-review-x1y2/children/wordle/app.py", "line": 9, "severity": "P0", "body": "drops scores"}
+        result = {**BAD, "findings": [*BAD["findings"], child]}
+        code, _ = self.run_main({"claude": lambda *a: result, "codex": lambda *a: GOOD})
+        self.assertEqual(code, 0)
+        claude = next(r for r in self.reviews if r["body"].startswith("## Claude"))
+        self.assertEqual([c["path"] for c in claude["comments"]], ["a.py"])
+        self.assertIn("`wordle/app.py:9`: drops scores", claude["body"])
+        self.assertIn("review-changes", self.labels)
+
+
+def sh(*args: str, cwd: Path) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout
+
+
+class Children(unittest.TestCase):
+    """pin_moves and fetch_children against local git repos (CHILD_URL points at them)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        # A child repo with tags v1.0.0 and v1.1.0.
+        child = self.root / "o" / "kid"
+        child.mkdir(parents=True)
+        sh("init", "-q", "-b", "main", cwd=child)
+        (child / "app.py").write_text("x = 1\n")
+        sh("add", ".", cwd=child); sh("commit", "-qm", "one", cwd=child); sh("tag", "v1.0.0", cwd=child)
+        (child / "app.py").write_text("x = 2\n")
+        sh("commit", "-qam", "bump x", cwd=child); sh("tag", "v1.1.0", cwd=child)
+        # The site repo: main pins kid v1.0.0, the PR moves it to v1.1.0.
+        origin = self.root / "site-origin"
+        origin.mkdir()
+        sh("init", "-q", "--bare", "-b", "main", cwd=origin)
+        self.site = self.root / "site"
+        sh("clone", "-q", str(origin), str(self.site), cwd=self.root)
+        pins = '[kid]\nrepo = "o/kid"\ntag = "{}"\nservice = "kid"\n\n[same]\nrepo = "o/same"\ntag = "v2.0.0"\nservice = "s"\n'
+        (self.site / "components.toml").write_text(pins.format("v1.0.0"))
+        sh("add", ".", cwd=self.site); sh("commit", "-qm", "pins", cwd=self.site); sh("push", "-q", "origin", "HEAD:main", cwd=self.site)
+        sh("fetch", "-q", "origin", cwd=self.site)
+        (self.site / "components.toml").write_text(pins.format("v1.1.0"))
+        sh("commit", "-qam", "Release pins: kid v1.1.0", cwd=self.site)
+        p = mock.patch.object(review, "CHILD_URL", str(self.root) + "/{repo}")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_moves_survive_the_merge(self) -> None:
+        """make prod-release merges on green CI, so a queued review can start once main already has the PR."""
+        main_before = sh("rev-parse", "origin/main", cwd=self.site).strip()
+        sh("checkout", "-q", "-b", "merged", "origin/main", cwd=self.site)
+        sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", "-", cwd=self.site)
+        sh("push", "-q", "origin", "HEAD:main", cwd=self.site)
+        sh("checkout", "-q", "-", cwd=self.site)  # back on the PR head
+        sh("fetch", "-q", "origin", cwd=self.site)
+        self.assertEqual(review.diff_base(self.site, "main"), main_before)
+        self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")),
+                         [("kid", "o/kid", "v1.0.0", "v1.1.0")])
+        self.assertIn(f"git diff {main_before}...HEAD", review.build_prompt("o/site", 1, "t", "main", "", "", main_before))
+
+    def test_pin_moves(self) -> None:
+        self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")), [("kid", "o/kid", "v1.0.0", "v1.1.0")])
+
+    def test_pin_moves_raises_when_it_cannot_tell(self) -> None:
+        with self.assertRaises(RuntimeError):
+            review.pin_moves(self.site, None)  # no base found
+        (self.site / "components.toml").write_text("[kid\n")
+        sh("commit", "-qam", "broken", cwd=self.site)
+        with self.assertRaises(RuntimeError):
+            review.pin_moves(self.site, review.diff_base(self.site, "main"))
+
+    def test_repo_swap_is_reviewed_as_new_source(self) -> None:
+        pins = '[kid]\nrepo = "o/other"\ntag = "{}"\nservice = "kid"\n\n[same]\nrepo = "o/same"\ntag = "v2.0.0"\nservice = "s"\n'
+        for tag in ("v1.0.0", "v3.0.0"):  # same tag as main, then a new one: never diffed against the old repo's tag
+            (self.site / "components.toml").write_text(pins.format(tag))
+            sh("commit", "-qam", f"swap repo {tag}", cwd=self.site)
+            self.assertEqual(review.pin_moves(self.site, review.diff_base(self.site, "main")),
+                             [("kid", "o/other", None, tag)])
+
+    def test_child_diff_with_invalid_utf8(self) -> None:
+        child = self.root / "o" / "kid"
+        (child / "latin1.txt").write_bytes(b"caf\xe9\n")
+        sh("add", ".", cwd=child); sh("commit", "-qm", "latin-1 file", cwd=child); sh("tag", "v1.3.0", cwd=child)
+        scratch = review.make_scratch(self.site)
+        _, warnings = review.fetch_children(scratch, [("kid", "o/kid", "v1.1.0", "v1.3.0")])
+        self.assertEqual(warnings, [])
+        self.assertIn("+caf\ufffd", (scratch / "children/kid.diff").read_text(encoding="utf-8"))
+
+    def test_fetch_children(self) -> None:
+        mine = self.site / ".ef-review"  # someone else's files in the checkout: never touched
+        mine.mkdir()
+        (mine / "notes.txt").write_text("keep")
+        scratch = review.make_scratch(self.site)
+        self.assertTrue(scratch.name.startswith(".ef-review-"))
+        section, warnings = review.fetch_children(scratch, review.pin_moves(self.site, review.diff_base(self.site, "main")))
+        self.assertEqual(warnings, [])
+        diff = (scratch / "children/kid.diff").read_text()
+        self.assertIn("bump x", diff)
+        self.assertIn("+x = 2", diff)
+        self.assertEqual((scratch / "children/kid/app.py").read_text(), "x = 2\n")
+        self.assertFalse((scratch / "children/kid/.git").exists())
+        self.assertIn(f"{scratch.name}/children/kid.diff", section)
+        self.assertNotIn(scratch.name, sh("status", "--porcelain", cwd=self.site))  # excluded, never in git diff
+        review.rmtree(scratch)
+        self.assertEqual((mine / "notes.txt").read_text(), "keep")
+        prompt = review.build_prompt("o/site", 1, "t", "main", "", section)
+        self.assertIn("moves child repo pins", prompt)
+
+    def test_big_diff_is_never_cut(self) -> None:
+        child = self.root / "o" / "kid"
+        (child / "big.txt").write_text("".join(f"line {n}\n" for n in range(60000)))
+        sh("add", ".", cwd=child); sh("commit", "-qm", "big", cwd=child); sh("tag", "v1.1.5", cwd=child)
+        (child / "big.txt").unlink()  # a deletion far past the first 400 KB
+        sh("commit", "-qam", "drop big", cwd=child); sh("tag", "v1.2.0", cwd=child)
+        scratch = review.make_scratch(self.site)
+        _, warnings = review.fetch_children(scratch, [("kid", "o/kid", "v1.1.5", "v1.2.0")])
+        diff = (scratch / "children/kid.diff").read_text()
+        self.assertEqual(warnings, [])
+        self.assertGreater(len(diff), 400_000)
+        self.assertIn("-line 59999", diff)
+
+    def test_unfetchable_child_is_a_warning(self) -> None:
+        section, warnings = review.fetch_children(review.make_scratch(self.site), [("kid", "o/missing", "v1.0.0", "v1.1.0")])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("was not reviewed", section)
+
+    def test_no_moves_no_section(self) -> None:
+        self.assertEqual(review.fetch_children(self.site, []), ("", []))
+        self.assertNotIn("child repo", review.build_prompt("o/site", 1, "t", "main", ""))
 
 
 if __name__ == "__main__":
