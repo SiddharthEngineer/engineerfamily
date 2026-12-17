@@ -624,20 +624,26 @@ def main(argv: list[str] | None = None) -> int:
         if agent not in results:
             continue
         result = results[agent]
+        # A run that left child code unreviewed (unknown or unfetched pins) never earns an -ok, so a later rerun of
+        # one agent can't turn review-ok on the other agent's incomplete approval. -changes still stands.
+        label = None if warnings and result["verdict"] == "ok" else f"{agent}-{result['verdict']}"
         if args.dry_run:
-            print(f"--- would post the {TITLES[agent]} and label {agent}-{result['verdict']}:")
+            print(f"--- would post the {TITLES[agent]} and label {label or 'nothing (child code unreviewed)'}:")
             print(json.dumps(result, indent=2))
             continue
         try:
             post_review(args.repo, args.pr, info["headRefOid"], agent, result)
-            add_label(args.repo, args.pr, f"{agent}-{result['verdict']}")
+            if label:
+                add_label(args.repo, args.pr, label)
         except RuntimeError as e:
             failed[agent] = str(e)
 
     if not args.dry_run:
         labels = pr_info(args.repo, args.pr)["labels"]
         # A moved child that couldn't be found or fetched was never reviewed: the review is incomplete, never review-ok.
-        verdict = overall(labels, agents, set(failed) | ({"children"} if warnings else set()))
+        # review-ok needs every reviewer the PR asks for, not just the ones this run (a review-codex rerun) ran.
+        required = tuple(dict.fromkeys((*(body_reviewers(info.get("body") or "") or AGENTS), *agents)))
+        verdict = overall(labels, required, set(failed) | ({"children"} if warnings else set()))
         stale = set(OVERALL) - {verdict} if verdict else {"review-ok"}
         remove_labels(args.repo, args.pr, stale & labels)
         if verdict and verdict not in labels:

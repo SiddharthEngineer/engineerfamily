@@ -293,8 +293,28 @@ class Main(unittest.TestCase):
         code, out = self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
         self.assertEqual(code, 1)
         self.assertIn("::error::kid v1.0.0 -> v1.1.0: could not fetch", out)
-        self.assertIn("claude-ok", self.labels)
+        self.assertEqual(len(self.reviews), 2)  # both reviews still posted
+        self.assertFalse({"claude-ok", "codex-ok", "review-ok"} & self.labels)  # an incomplete review earns no -ok
+
+    def test_rerun_after_unfetched_child_needs_every_agent_again(self) -> None:
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.child_warnings = ["kid v1.0.0 -> v1.1.0: could not fetch (gone)"]
+        self.run_main({"claude": lambda *a: GOOD, "codex": lambda *a: GOOD})
+        self.child_warnings = []  # the child fetches now, but only Codex is re-run
+        self.labels.add("review-codex")
+        self.run_main({"codex": lambda *a: GOOD}, "--label", "review-codex")
+        self.assertIn("codex-ok", self.labels)
+        self.assertNotIn("claude-ok", self.labels)
         self.assertNotIn("review-ok", self.labels)
+        self.run_main({"claude": lambda *a: GOOD}, "--label", "review-claude")
+        self.assertIn("review-ok", self.labels)
+
+    def test_unfetched_child_keeps_changes(self) -> None:
+        self.child_warnings = ["kid: could not fetch"]
+        self.moves = [("kid", "o/kid", "v1.0.0", "v1.1.0")]
+        self.run_main({"claude": lambda *a: BAD, "codex": lambda *a: GOOD})
+        self.assertIn("claude-changes", self.labels)
+        self.assertIn("review-changes", self.labels)
 
     def test_unfetched_child_on_release_pins_is_a_warning(self) -> None:
         self.labels = {"release-pins"}
