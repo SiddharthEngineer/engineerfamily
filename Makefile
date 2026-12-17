@@ -106,8 +106,8 @@ help:
 	@echo "    prod-release     Ship the newest tag (or v=X.Y.Z) and its pins to prod, then promote what moved (asks; dry=1 previews; qc=skip ships without browser QC)"
 	@echo "    deploy-prod      Deploy a tag to prod without promoting, for rollbacks (e.g. make deploy-prod ref=v1.4.2)"
 	@echo "    prod-changes     Show what the next prod deploy would ship (engineerfamily since the last full release, each child from prod to its pin; v=X.Y.Z)"
-	@echo "    qc-approve       v=<tag> [report=<url>]: on the VPS after browser QC, record that preprod ran <tag>'s pinned batch"
-	@echo "    qc-verify        v=<tag>: check the QC receipt matches <tag> and its pins (prod-release does this too)"
+	@echo "    qc-approve       v=<tag> [report=<url>]: on the VPS after browser QC, record that preprod ran <tag>'s pinned batch (a qc/release status on the tag)"
+	@echo "    qc-verify        v=<tag>: check the QC approval matches <tag> and its pins (prod-release does this too)"
 	@echo "    release-status   Newest tag, pre-release and full release of engineerfamily, strelitzia, wordle and xmas-gifts"
 	@echo ""
 	@echo "  Agent tooling:"
@@ -367,8 +367,8 @@ deploy-prod:
 	@test -n "$(ref)" || (echo "Usage: make deploy-prod ref=v1.2.3" && exit 1)
 	@PROD_DIR=$(PROD_DIR) bash $(CURDIR)/scripts/deploy-prod.sh '$(ref)'
 
-# scripts/agent/qc_receipt.py: approve (on the VPS, after browser QC of `preprod-deploy ref=<tag> pinned=1`) writes
-# ~/.local/state/engineerfamily/qc/approved-<tag>.json from the /srv preprod checkouts; verify checks it against <tag>.
+# scripts/agent/qc_receipt.py: approve (on the VPS, after browser QC of `preprod-deploy ref=<tag> pinned=1`) checks the
+# /srv preprod checkouts and posts a `qc/release` GitHub commit status on <tag>'s commit; verify checks it against <tag>.
 qc-approve:
 	@test -n "$(v)" || (echo "Usage: make qc-approve v=vX.Y.Z [report=<url>]" && exit 1)
 	@PREPROD_DIR=$(PREPROD_DIR) STRELITZIA_PREPROD_DIR=$(STRELITZIA_PREPROD_DIR) WORDLE_PREPROD_DIR=$(WORDLE_PREPROD_DIR) \

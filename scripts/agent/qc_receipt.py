@@ -1,38 +1,41 @@
 #!/usr/bin/env python3
-"""Browser-QC receipts: the proof `make prod-release v=<tag>` needs that the exact batch was tested on preprod.
+"""Browser-QC approvals: the proof `make prod-release v=<tag>` needs that the exact batch was tested on preprod.
 
 Usage:
   qc_receipt.py approve <tag> [--report <url>]   (on the VPS, after browser QC of a pinned batch; make qc-approve)
   qc_receipt.py verify <tag>                     (prod-release.sh before deploying; make qc-verify)
   qc_receipt.py skip <tag>                       (prod-release.sh --skip-qc: the owner shipped <tag> without QC)
-  qc_receipt.py skipped <tag>                    (exit 0 and print the record if <tag> shipped without QC)
+  qc_receipt.py skipped <tag>                    (exit 0 and say when, if <tag> shipped without QC)
 
-skip writes $EF_STATE/qc/skipped-<tag>.json ({tag, skipped_at}) so a prod tag that never had browser QC stays visible:
-prod-changes prints it, and verify names it when it refuses.
+The record is a GitHub commit status, context `qc/release`, on the commit engineerfamily <tag> names. That commit fixes
+components.toml, so a status on it can only ever describe <tag> and its pins; it survives losing the VPS, and GitHub
+shows it next to the tag. The newest `qc/release` status wins:
+  success  "Browser QC passed; batch sha256 <hex>", linking the QC report: the hash of every repo's full commit;
+  failure  "No browser QC: shipped with qc=skip" (never written over an approval).
 
 approve checks that the preprod site checkout's HEAD is <tag>'s commit on origin and that every child checkout is at
-the commit its components.toml pin names, then writes the HEAD of each preprod checkout to
-$EF_STATE/qc/approved-<tag>.json (default ~/.local/state/engineerfamily; mode 0600). The checkouts are
+the commit its components.toml pin names, then posts the success status. The checkouts are
 /srv/{engineerfamily,Strelitzia,Wordle,xmas-gifts}-preprod, overridable with the Makefile's PREPROD_DIR,
 STRELITZIA_PREPROD_DIR, WORDLE_PREPROD_DIR and XMAS_PREPROD_DIR.
 
-verify does what agent-runner's `qc --verify-release` did: it reads <tag>'s components.toml from the engineerfamily
-clone (agents/release.toml; EF_CLONE_ENGINEERFAMILY overrides), resolves <tag> and each pin on its origin, and
-requires the receipt's commits to equal those exactly. It also accepts a receipt agent-runner wrote, in
-${AGENT_RUNNER_STATE:-~/.local/state/agent-runner}/qc/. Exit codes: 0 ok, 1 refused or failed, 2 usage.
-Standard library only.
+verify reads <tag>'s components.toml from the engineerfamily clone (agents/release.toml; EF_CLONE_ENGINEERFAMILY
+overrides), resolves <tag> and each pin on its origin, and requires the newest `qc/release` status on <tag>'s commit to
+be an approval whose batch hash equals theirs exactly (so a child tag moved after QC is refused). Only statuses
+posted by EF_QC_APPROVERS (comma-separated logins; default SiddharthEngineer, the VPS gh token's account) count. EF_SITE_REPO overrides
+the repository (default SiddharthEngineer/engineerfamily). Needs `gh` with commit-status access. Exit codes: 0 ok,
+1 refused or failed, 2 usage. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import tomllib
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,6 +43,9 @@ import versions  # noqa: E402
 
 TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 # checkout name -> the Makefile variable that overrides /srv/<name>-preprod
+CONTEXT = "qc/release"
+PASSED = "Browser QC passed; batch sha256 "
+SKIPPED = "No browser QC: shipped with qc=skip"
 CHECKOUTS = {"engineerfamily": "PREPROD_DIR", "Strelitzia": "STRELITZIA_PREPROD_DIR",
              "Wordle": "WORDLE_PREPROD_DIR", "xmas-gifts": "XMAS_PREPROD_DIR"}
 
@@ -52,16 +58,57 @@ def git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8")
 
 
-def state_dir() -> Path:
-    return Path(os.environ.get("EF_STATE") or os.path.expanduser("~/.local/state/engineerfamily"))
+def repo() -> str:
+    return os.environ.get("EF_SITE_REPO") or "SiddharthEngineer/engineerfamily"
 
 
-def old_state_dir() -> Path:
-    return Path(os.environ.get("AGENT_RUNNER_STATE") or os.path.expanduser("~/.local/state/agent-runner"))
+def gh_api(*args: str) -> str:
+    out = subprocess.run(["gh", "api", *args], capture_output=True, text=True, encoding="utf-8")
+    if out.returncode:
+        raise Fail(f"gh api: {(out.stderr or out.stdout).strip()[-300:]}")
+    return out.stdout
 
 
-def receipt_path(tag: str) -> Path:
-    return state_dir() / "qc" / f"approved-{tag}.json"
+def latest_status(sha: str) -> dict | None:
+    """The newest `qc/release` status on <sha> posted by an approver, or None. Anyone else with status access (a token,
+    an app) is ignored. GitHub lists statuses newest first across every context, so page through all of them (CI and
+    other contexts can push an approval past the first page)."""
+    out = gh_api("--paginate", f"repos/{repo()}/commits/{sha}/statuses?per_page=100",
+                 "--jq", f'.[] | select(.context == "{CONTEXT}") | tojson')
+    trusted = approvers()
+    for line in out.splitlines():
+        st = json.loads(line) if line.strip() else {}
+        if ((st.get("creator") or {}).get("login") or "").lower() in trusted:
+            return st
+    return None
+
+
+def post_status(sha: str, state: str, description: str, url: str | None = None) -> None:
+    """Post the status, then fail unless GitHub says an approver posted it: verify and skipped ignore anyone else's,
+    so a record from another token would look written here and count for nothing there."""
+    fields = {"state": state, "context": CONTEXT, "description": description[:140], **({"target_url": url} if url else {})}
+    out = gh_api("-X", "POST", f"repos/{repo()}/statuses/{sha}", *[a for k, v in fields.items() for a in ("-f", f"{k}={v}")])
+    login = ((json.loads(out or "{}").get("creator") or {}).get("login") or "")
+    if login.lower() not in approvers():
+        raise Fail(f"the {CONTEXT} status was posted as {login or 'an unknown account'}, which isn't in EF_QC_APPROVERS "
+                   f"({', '.join(sorted(approvers()))}), so it doesn't count: run this with the owner's gh login")
+
+
+def batch_digest(expected: dict[str, str]) -> str:
+    """sha256 of the whole batch: every repo name (lowercase) and its full commit, in a canonical JSON form."""
+    return hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def approvers() -> set[str]:
+    """GitHub logins whose `qc/release` statuses count (EF_QC_APPROVERS, comma-separated; default the owner)."""
+    return {a.strip().lower() for a in (os.environ.get("EF_QC_APPROVERS") or "SiddharthEngineer").split(",") if a.strip()}
+
+
+def site_clone() -> Path:
+    site = versions.entry("engineerfamily")["clone"]
+    if not site.is_dir():
+        raise Fail(f"no engineerfamily clone at {site} (set EF_CLONE_ENGINEERFAMILY)")
+    return site
 
 
 def preprod_dir(name: str) -> Path:
@@ -86,16 +133,18 @@ def expected_commits(site: Path, tag: str, manifest_ref: str) -> dict[str, str]:
     for component in tomllib.loads(manifest.stdout).values():
         repo = component["repo"]
         pins.append((repo.rsplit("/", 1)[-1], f"https://github.com/{repo}.git", component["tag"]))
-    expected = {}
-    for name, remote, pin in pins:
-        ref = f"refs/tags/{pin}"
-        result = git(site, "ls-remote", "--exit-code", remote, ref, f"{ref}^{{}}")
-        refs = dict(line.split()[::-1] for line in result.stdout.splitlines() if line.strip())
-        sha = refs.get(f"{ref}^{{}}", refs.get(ref))
-        if result.returncode or not sha:
-            raise Fail(f"cannot resolve {name} {pin} on its origin")
-        expected[name.lower()] = sha
-    return expected
+    return {name.lower(): resolve(site, name, remote, pin) for name, remote, pin in pins}
+
+
+def resolve(site: Path, name: str, remote: str, pin: str) -> str:
+    """The commit tag <pin> names on <remote>."""
+    ref = f"refs/tags/{pin}"
+    result = git(site, "ls-remote", "--exit-code", remote, ref, f"{ref}^{{}}")
+    refs = dict(line.split()[::-1] for line in result.stdout.splitlines() if line.strip())
+    sha = refs.get(f"{ref}^{{}}", refs.get(ref))
+    if result.returncode or not sha:
+        raise Fail(f"cannot resolve {name} {pin} on its origin")
+    return sha
 
 
 def preprod_commits() -> dict[str, str]:
@@ -122,60 +171,45 @@ def approve(tag: str, report: str | None) -> int:
              for name, sha in expected.items() if tested.get(name) != sha]
     if wrong:
         raise Fail(f"preprod is not {tag}'s pinned batch ({'; '.join(wrong)}): redeploy with pinned=1 and test again")
-    path = receipt_path(tag)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    record = {"tag": tag, "commits": commits, "report": report,
-              "approved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(record, f, indent=2)
-        f.write("\n")
-    os.chmod(path, 0o600)
-    print(f"approved {tag}: {path}")
+    post_status(expected["engineerfamily"], "success", f"{PASSED}{batch_digest(expected)}", report)
+    print(f"approved {tag}: {CONTEXT} status on {repo()}@{expected['engineerfamily'][:12]}")
     for name, sha in commits.items():
         print(f"  {name} {sha[:12]}")
     return 0
 
 
-def skip_path(tag: str) -> Path:
-    return state_dir() / "qc" / f"skipped-{tag}.json"
-
-
 def skip(tag: str) -> int:
     check_tag(tag)
-    path = skip_path(tag)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    record = {"tag": tag, "skipped_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    print(f"recorded: {tag} ships without browser QC ({path})")
+    expected = expected_commits(site_clone(), tag, f"refs/tags/{tag}")
+    sha = expected["engineerfamily"]
+    st = latest_status(sha)
+    if st and st["state"] == "success" and st.get("description") == f"{PASSED}{batch_digest(expected)}":
+        print(f"{tag} already passed browser QC for this exact batch; that approval stays")
+        return 0
+    post_status(sha, "failure", SKIPPED)
+    print(f"recorded: {tag} ships without browser QC ({CONTEXT} status on {repo()}@{sha[:12]})")
     return 0
 
 
 def skipped(tag: str) -> int:
     check_tag(tag)
-    path = skip_path(tag)
-    if not path.is_file():
+    st = latest_status(resolve(site_clone(), "engineerfamily", "origin", tag))
+    if not st or st["state"] != "failure" or st.get("description") != SKIPPED:
         return 1
-    print(f"{tag} shipped without browser QC on {json.loads(path.read_text(encoding='utf-8'))['skipped_at']}")
+    print(f"{tag} shipped without browser QC on {st.get('created_at', '?')}")
     return 0
 
 
 def verify(tag: str) -> int:
     check_tag(tag)
-    candidates = [receipt_path(tag), old_state_dir() / "qc" / f"approved-{tag}.json"]
-    receipt = next((p for p in candidates if p.is_file()), None)
-    if receipt is None:
-        why = " (it shipped with qc=skip)" if skip_path(tag).is_file() else ""
-        raise Fail(f"no approved browser QC receipt for {tag}{why}")
-    approval = json.loads(receipt.read_text(encoding="utf-8"))
-    site = versions.entry("engineerfamily")["clone"]
-    if not site.is_dir():
-        raise Fail(f"no engineerfamily clone at {site} (set EF_CLONE_ENGINEERFAMILY)")
-    expected = expected_commits(site, tag, f"refs/tags/{tag}")
-    tested = {name.lower(): sha for name, sha in approval["commits"].items()}
-    if expected != tested:
+    expected = expected_commits(site_clone(), tag, f"refs/tags/{tag}")
+    st = latest_status(expected["engineerfamily"])
+    if not st or st["state"] != "success" or not (st.get("description") or "").startswith(PASSED):
+        why = " (it shipped with qc=skip)" if st and st.get("description") == SKIPPED else ""
+        raise Fail(f"no browser QC approval for {tag}{why}")
+    if st["description"] != f"{PASSED}{batch_digest(expected)}":
         raise Fail(f"approved browser QC commits do not match {tag} and its pins")
-    print(f"{tag}: browser QC approval matches ({receipt})")
+    print(f"{tag}: browser QC approval matches ({st.get('target_url') or 'no report link'}, {st.get('created_at', '?')})")
     return 0
 
 
@@ -192,7 +226,7 @@ def main(argv: list[str]) -> int:
         if args.cmd == "approve":
             return approve(args.tag, args.report)
         return {"verify": verify, "skip": skip, "skipped": skipped}[args.cmd](args.tag)
-    except (Fail, versions.Fail, OSError, ValueError, KeyError, AttributeError) as exc:
+    except (Fail, versions.Fail, OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
         print(f"qc_receipt: {exc}", file=sys.stderr)
         return 1
 

@@ -79,9 +79,17 @@ A tick runs the routine cleanup rules once a day (Docker build cache over 3 GB, 
 pressure rules only while disk is over 80% (all build cache, images unused 7 days, uv and pip caches, old Playwright
 builds). It never touches Docker volumes, `/srv` or `~/backups` (`scripts/backup-db.sh` rotates those). Then it opens
 an issue labelled `vps-health` in this repo per problem (disk 80%/90%, under 400 MB memory available, over 2 GB swap,
-15-minute load over 2 per CPU for 15 minutes), comments daily while it lasts and closes it on recovery. Disk notices
-list the largest directories; memory notices list the open Claude sessions. Read-only views: `python3
-scripts/vps/health.py check`, `… clean --dry-run`, `… sessions`.
+15-minute load over 2 per CPU for 15 minutes), comments daily while it lasts and closes it on recovery. Memory
+notices list the open Claude sessions.
+
+When a new problem opens (at most every 6 hours), the tick runs **Codex with full access** (`codex exec --sandbox
+danger-full-access`, `dev`'s ChatGPT login) on `scripts/vps/health-diagnose.md`: it finds what uses the space or
+memory, and may run safe cleanup (caches, unused images, build cache, old `/tmp`). Its reply (what it ran and what's
+left for you) can name processes and paths, so it stays on the VPS (`~/.local/state/engineerfamily/diagnoses/`, mode
+0600, newest 20); once the issue is open, a comment on it says where, and `python3 /srv/engineerfamily-prod/scripts/vps/health.py report` prints it. The prompt forbids volumes, databases, `/srv`, `~/backups`, repos, logins, sudo and
+stopping anything, but full access means those are rules it follows, not limits it can't cross. If Codex is missing,
+signed out or fails, the issue has no note. Disk issues also list the largest directories. Read-only views: `python3 scripts/vps/health.py
+check`, `… clean --dry-run`, `… sessions`, `… report`; `… diagnose --force` runs the Codex diagnosis now.
 
 Config (optional), a file only `dev` reads: `~/.config/engineerfamily/health.env` with `NTFY_TOPIC=…` (GitHub sends no
 push for issues your own account opens), `HEALTH_REPO=owner/name`, and threshold overrides (`DISK_CLEAN_PCT=85`, …;

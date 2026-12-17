@@ -5,11 +5,17 @@ Usage: python3 scripts/vps/health.py check                         (JSON metrics
        python3 scripts/vps/health.py clean [--dry-run] [--pressure] (one line per rule: what it would free, or freed)
        python3 scripts/vps/health.py tick                          (engineerfamily-health.timer, every 15 min)
        python3 scripts/vps/health.py sessions                      (open Claude desktop sessions: memory and idle time)
+       python3 scripts/vps/health.py diagnose [--force]            (the Codex diagnosis now; --force ignores the 6 h spacing)
+       python3 scripts/vps/health.py report                        (the newest saved Codex diagnosis)
 
 A tick runs the routine rules once a day and the pressure rules, in order, only while disk is over disk_clean_pct. Then
 it measures again and opens an issue labelled `vps-health` in $HEALTH_REPO for each new problem, comments once a day
 while it lasts, and closes it on recovery. Ported from agent-runner's `health tick` (2026-12-16) without its runner
-rules, its backups rules (scripts/backup-db.sh rotates its own sets) or its Claude diagnosis (a `du` listing instead).
+rules or its backups rules (scripts/backup-db.sh rotates its own sets). Its Claude diagnosis is now a Codex one: when a
+new problem opens, at most every 6 h, `codex exec` with full access (dev's ChatGPT login) finds what uses the space or
+memory, and may run safe cleanup (scripts/vps/health-diagnose.md lists what it must never touch). Its reply can name
+processes and paths, and the issues are public, so it is saved privately (STATE_DIR/diagnoses, mode 0600, newest 20)
+and the issue only says where; `health.py report` prints it. Every disk issue also gets a `du` and `docker system df` listing.
 
 Config: ~/.config/engineerfamily/health.env (KEY=value lines; variables already set win):
   HEALTH_REPO   owner/name for the issues (default SiddharthEngineer/engineerfamily)
@@ -47,6 +53,10 @@ ROUTINE_EVERY = timedelta(hours=23)
 LOAD_CONFIRM = timedelta(minutes=15)  # load counts only when it was also high on a tick at least this much earlier
 RENOTIFY = timedelta(hours=24)
 DAY = 86400.0
+DIAGNOSE_EVERY = timedelta(hours=6)
+KEEP_DIAGNOSES = 20
+PROMPT = Path(__file__).resolve().parent / "health-diagnose.md"
+DIAGNOSES = STATE_DIR / "diagnoses"  # Codex reports, mode 0600: private, never posted
 
 
 class HealthError(Exception):
@@ -76,9 +86,13 @@ def thresholds() -> dict[str, float]:
 
 
 def log(entry: dict) -> None:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    with (STATE_DIR / "health.log").open("a") as f:
-        f.write(json.dumps({"time": now().strftime("%Y-%m-%dT%H:%M:%SZ"), **entry}) + "\n")
+    """Best effort: a full disk must not stop the tick that reports it."""
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with (STATE_DIR / "health.log").open("a") as f:
+            f.write(json.dumps({"time": now().strftime("%Y-%m-%dT%H:%M:%SZ"), **entry}) + "\n")
+    except OSError:
+        pass
 
 
 def load_state() -> dict:
@@ -435,6 +449,93 @@ def biggest() -> str:
     return "\n".join(parts)
 
 
+def diagnosis_skip(state: dict, force: bool = False) -> str | None:
+    """Why the Codex diagnosis can't run now, or None if it can."""
+    if shutil.which("codex") is None:
+        return "codex is not installed"
+    last = state.get("last_diagnosis")
+    if not force and last and now() - datetime.fromisoformat(last) < DIAGNOSE_EVERY:
+        return "last diagnosis under 6 h ago"
+    return None
+
+
+def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict, force: bool = False) -> Path | None:
+    """Codex with full access: what uses the space or memory, and any safe cleanup it ran. Its reply is saved privately
+    under DIAGNOSES (it can name processes, their arguments and paths, and the issues are public); returns that file,
+    or None when skipped or failed."""
+    why = diagnosis_skip(state, force)
+    if why:
+        log({"rule": "diagnosis-skipped", "why": why})
+        return None
+    state["last_diagnosis"] = now().isoformat()
+    try:
+        # Saved before Codex starts (callers hold health.lock): if systemd kills the tick mid-diagnosis, the 6 h
+        # spacing still holds, so a new problem can't start another full-access run straight away.
+        save_state(state)
+    except OSError as exc:
+        log({"rule": "diagnosis-skipped", "why": f"could not save its spacing ({type(exc).__name__})"})
+        return None
+    prompt = PROMPT.read_text().format(
+        problems="\n".join(f"- {p.key}: {p.summary}" for p in found) or "- none",
+        metrics=json.dumps(asdict(m)),
+        cleaned="\n".join(f"- {r['rule']}: freed {human(r['freed_bytes'])}" for r in cleaned) or "- none",
+    )
+    DIAGNOSES.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for stale in DIAGNOSES.glob("*.md.partial"):  # left by a run that was killed mid-diagnosis
+        stale.unlink(missing_ok=True)
+    answer = DIAGNOSES / f"{now().strftime('%Y%m%dT%H%M%SZ')}.md"
+    # Codex writes a .partial that `report` never reads; only a good, nonempty reply is renamed to .md, so a killed
+    # or failed run never hides the last good report.
+    partial = answer.with_name(answer.name + ".partial")
+    partial.touch(mode=0o600)
+    argv = ["timeout", "15m", "codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check",
+            "--ephemeral", "--cd", str(HOME), "--output-last-message", str(partial), "-"]
+    try:
+        out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=960)
+        ok = out.returncode == 0 and partial.read_text().strip() != ""
+        # Never Codex's own output: it can hold process arguments and command output, and health.log isn't private.
+        error = "" if ok else f"codex exit {out.returncode}" + (", empty reply" if out.returncode == 0 else "")
+    except (OSError, subprocess.SubprocessError) as exc:
+        ok, error = False, type(exc).__name__
+    if not ok:
+        partial.unlink(missing_ok=True)
+        log({"rule": "diagnosis-failed", "error": error})
+        return None
+    os.chmod(partial, 0o600)
+    os.replace(partial, answer)
+    for old in sorted(DIAGNOSES.glob("*.md"))[:-KEEP_DIAGNOSES]:
+        old.unlink(missing_ok=True)
+    log({"rule": "diagnosis", "file": str(answer)})
+    return answer
+
+
+def diagnosis_note(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict) -> str:
+    """A comment saying where Codex's private report is, or "". Best effort: it runs only after the issues are open
+    and saved (a 15-minute Codex run must never cost the alert), and on a full disk it can't even save its report."""
+    try:
+        saved = diagnose(found, m, cleaned, state)
+    except Exception as exc:  # noqa: BLE001 - never let the diagnosis stop the alert
+        log({"rule": "diagnosis-failed", "error": f"{type(exc).__name__}: {exc}"[:300]})
+        saved = None
+    if not saved:
+        return ""
+    return (f"**Codex looked into it** (full access: it may have run safe cleanup). Its report stays on the VPS, since "
+            f"it can name processes and paths: `python3 {Path(__file__).resolve()} report` (`{saved.name}`).\n\n"
+            f"{MARKER}")
+
+
+def locked():
+    """health.lock held exclusively, or None when a tick or diagnosis already holds it. Close the file to release."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE_DIR / "health.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
+
+
 def report(m: Metrics, cleaned: list[dict], extra: str = "") -> str:
     lines = ["**Metrics**", "```", json.dumps(asdict(m), indent=2), "```"]
     if cleaned:
@@ -485,12 +586,9 @@ def notify_new(p: Problem, m: Metrics, cleaned: list[dict], extra: str) -> int |
 
 
 def tick() -> int:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    lock = open(STATE_DIR / "health.lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return 0  # the previous tick is still running
+    lock = locked()
+    if lock is None:
+        return 0  # the previous tick, or a diagnosis, is still running
     try:
         th = thresholds()
         cleaned = clean()
@@ -506,14 +604,17 @@ def tick() -> int:
         track_sessions(sessions, state, at)
         listing = sessions_report(sessions, state, at)
         open_ = state.setdefault("open", {})
-        details = biggest() if any(p.key not in open_ and p.cleanable for p in found) else ""
+        new = [p for p in found if p.key not in open_]
+        disk = biggest() if any(p.cleanable for p in new) else ""
+        opened: list[int] = []
         for p in found:
             entry = open_.get(p.key)
-            extra = listing if p.key in ("memory", "swap") else details if p.cleanable else ""
+            extra = listing if p.key in ("memory", "swap") else disk if p.cleanable else ""
             if entry is None:
                 issue = notify_new(p, m, cleaned, extra)
                 if issue is not None:
                     open_[p.key] = {"since": at.isoformat(), "issue": issue, "last_notified": at.isoformat()}
+                    opened.append(issue)
             elif at - datetime.fromisoformat(entry["last_notified"]) >= RENOTIFY:
                 body = f"Still open: {p.summary} (since {entry['since']}).\n\n{report(m, cleaned, extra)}"
                 if gh("issue", "comment", str(entry["issue"]), "--body", body) is not None:
@@ -523,6 +624,12 @@ def tick() -> int:
             if gh("issue", "close", str(open_[key]["issue"]), "--comment", body) is not None:
                 del open_[key]
         save_state(state)
+        # Only now the slow part: every alert is already open and saved, whatever happens to the diagnosis.
+        note = diagnosis_note(new, m, cleaned, state) if new else ""
+        for issue in opened if note else []:
+            gh("issue", "comment", str(issue), "--body", note)
+        if new:
+            save_state(state)  # its 6 h spacing
         return 0
     finally:
         lock.close()
@@ -547,13 +654,31 @@ def main(argv: list[str]) -> int:
             return 1 if any("error" in r for r in results) else 0
         if argv == ["tick"]:
             return tick()
+        if argv[:1] == ["diagnose"] and set(argv[1:]) <= {"--force"}:
+            lock = locked()
+            if lock is None:
+                print("a tick or diagnosis is running; try again shortly", file=sys.stderr)
+                return 1
+            try:
+                m, state = measure(), load_state()
+                saved = diagnose(problems(m, thresholds()), m, [], state, force="--force" in argv)
+                save_state(state)
+            finally:
+                lock.close()
+            print(saved.read_text() if saved else "skipped or failed (see health.log)")
+            return 0 if saved else 1
+        if argv == ["report"]:
+            found = sorted(DIAGNOSES.glob("*.md"))
+            print(f"{found[-1]}\n\n{found[-1].read_text()}" if found else "no Codex diagnosis saved yet")
+            return 0
         if argv == ["sessions"]:
             print(sessions_report(claude_sessions(), load_state(), now()) or "no Claude sessions open")
             return 0
     except HealthError as exc:
         print(exc, file=sys.stderr)
         return 2
-    print("usage: health.py check | clean [--dry-run] [--pressure] | tick | sessions", file=sys.stderr)
+    print("usage: health.py check | clean [--dry-run] [--pressure] | tick | diagnose [--force] | report | sessions",
+          file=sys.stderr)
     return 2
 
 
