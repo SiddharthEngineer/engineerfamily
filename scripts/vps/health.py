@@ -481,22 +481,28 @@ def diagnose(found: list[Problem], m: Metrics, cleaned: list[dict], state: dict,
         cleaned="\n".join(f"- {r['rule']}: freed {human(r['freed_bytes'])}" for r in cleaned) or "- none",
     )
     DIAGNOSES.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for stale in DIAGNOSES.glob("*.md.partial"):  # left by a run that was killed mid-diagnosis
+        stale.unlink(missing_ok=True)
     answer = DIAGNOSES / f"{now().strftime('%Y%m%dT%H%M%SZ')}.md"
-    answer.touch(mode=0o600)
+    # Codex writes a .partial that `report` never reads; only a good, nonempty reply is renamed to .md, so a killed
+    # or failed run never hides the last good report.
+    partial = answer.with_name(answer.name + ".partial")
+    partial.touch(mode=0o600)
     argv = ["timeout", "15m", "codex", "exec", "--sandbox", "danger-full-access", "--skip-git-repo-check",
-            "--ephemeral", "--cd", str(HOME), "--output-last-message", str(answer), "-"]
+            "--ephemeral", "--cd", str(HOME), "--output-last-message", str(partial), "-"]
     try:
         out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=960)
-        ok = out.returncode == 0 and answer.read_text().strip() != ""
+        ok = out.returncode == 0 and partial.read_text().strip() != ""
         # Never Codex's own output: it can hold process arguments and command output, and health.log isn't private.
         error = "" if ok else f"codex exit {out.returncode}" + (", empty reply" if out.returncode == 0 else "")
     except (OSError, subprocess.SubprocessError) as exc:
         ok, error = False, type(exc).__name__
     if not ok:
-        answer.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
         log({"rule": "diagnosis-failed", "error": error})
         return None
-    os.chmod(answer, 0o600)
+    os.chmod(partial, 0o600)
+    os.replace(partial, answer)
     for old in sorted(DIAGNOSES.glob("*.md"))[:-KEEP_DIAGNOSES]:
         old.unlink(missing_ok=True)
     log({"rule": "diagnosis", "file": str(answer)})

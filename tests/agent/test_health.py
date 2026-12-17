@@ -222,11 +222,30 @@ class Diagnose(unittest.TestCase):
         self.assertIsNone(self.run_diagnose(health.load_state()))  # the next tick still waits 6 h
         self.assertEqual(self.argv, [])
 
+    def test_killed_run_keeps_the_last_good_report(self) -> None:
+        good = self.run_diagnose({})
+        def killed(argv, **kw):  # Codex has written half a reply when systemd stops the tick
+            Path(argv[argv.index("--output-last-message") + 1]).write_text("half")
+            raise KeyboardInterrupt
+        with mock.patch.object(health.subprocess, "run", killed), self.assertRaises(KeyboardInterrupt):
+            self.run_diagnose({}, force=True)
+        self.assertEqual(sorted((self.state_dir / "diagnoses").glob("*.md")), [good])  # what `report` reads
+        self.assertEqual(good.read_text(), self.reply)
+        self.assertIsNotNone(self.run_diagnose({}, force=True))  # the next run clears the leftover
+        self.assertEqual(list((self.state_dir / "diagnoses").glob("*.partial")), [])
+
+    def test_failed_reply_leaves_no_report(self) -> None:
+        self.rc = 1
+        self.assertIsNone(self.run_diagnose({}))
+        self.assertEqual(list((self.state_dir / "diagnoses").iterdir()), [])
+
     def test_prompt_never_asks_for_command_lines(self) -> None:
         prompt = health.PROMPT.read_text().format(problems="", metrics="", cleaned="")
         self.assertIn("ps -eo pid,user,rss,comm", prompt)
         self.assertIn("docker ps -a --format '{{.Names}}", prompt)
         self.assertNotIn("`ps aux --sort", prompt)
+        self.assertIn("`docker system df` (not `-v`)", prompt)
+        self.assertNotIn("`docker system df -v`,", prompt.split("Never list")[0])  # only named as forbidden
 
     def test_full_access_private_report_and_spacing(self) -> None:
         state: dict = {}
