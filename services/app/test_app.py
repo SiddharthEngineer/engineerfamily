@@ -18,7 +18,7 @@ def client(monkeypatch, tmp_path):
     return site.app.test_client()
 
 
-@pytest.mark.parametrize("path", ["/", "/games/", "/users/"])
+@pytest.mark.parametrize("path", ["/", "/games/", "/games/rumble/", "/users/"])
 def test_spa_routes_serve_index(client, path):
     resp = client.get(path)
     assert resp.status_code == 200

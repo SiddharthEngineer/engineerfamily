@@ -1,0 +1,75 @@
+.rumble { --plum: #4b1d3f; --rose: #b3245c; --marigold: #f2a51f; --leaf: #1f7a5c; max-width: 980px; }
+.rumble button, .rumble input { font: inherit; }
+.rumble button { cursor: pointer; }
+.rumble :focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }
+.rumble-head { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.rumble-head a { color: var(--rose); }
+.rumble-head h1 { margin: 0; color: var(--plum); font-size: clamp(1.5rem, 4.5vw, 2.4rem); }
+.rumble h2 { color: var(--plum); font-size: 1.1rem; margin: 1.1rem 0 0.5rem; }
+
+.rumble-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 0.8rem 0; }
+.rumble-team { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.9rem;
+  border-radius: 14px; background: var(--surface-strong); border: 2px solid var(--border); }
+.rumble-team.active { border-color: var(--marigold); box-shadow: 0 0 0 3px rgba(242, 165, 31, 0.3); }
+.rumble-team input { min-width: 0; width: 100%; border: 0; background: none; font-weight: 600; color: var(--text); }
+.rumble-team strong { font-size: 1.9rem; }
+.team-0 strong { color: var(--rose); }
+.team-1 strong { color: var(--leaf); }
+
+.rumble-status { font-size: 1.15rem; font-weight: 600; margin: 0.5rem 0; }
+.rumble-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.7rem; }
+.rumble-pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem;
+  min-height: 104px; padding: 0.6rem; border: 0; border-radius: 22px 6px; background: var(--plum); color: #fff8e8;
+  font-weight: 600; }
+.rumble-pick:hover:enabled { background: var(--rose); }
+.rumble-pick span { font-size: 1.8rem; }
+.rumble-pick:disabled { background: #ddd0c4; color: var(--muted); cursor: default; }
+.rumble-pick small { font-weight: 400; }
+.rumble-help { margin: 1.2rem 0 0.8rem; }
+
+.rumble-question { display: flex; align-items: center; justify-content: center; gap: 0.8rem; text-align: center; }
+.rumble-question span { font-size: 2rem; }
+.rumble-question h2 { font-size: clamp(1.2rem, 3.6vw, 1.8rem); margin: 0.5rem 0; }
+.rumble-board { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(4, auto); grid-auto-flow: column; gap: 0.6rem; }
+.rumble-answer { display: flex; align-items: center; gap: 0.8rem; min-height: 58px; padding: 0.4rem 1rem 0.4rem 0.5rem;
+  border-radius: 30px 8px 8px 30px; background: var(--plum); color: #fff8e8; }
+.rumble-answer.open { background: #eadfd3; color: var(--muted); }
+.rumble-answer.found { background: var(--marigold); color: #35122c; animation: rumble-bloom 0.45s ease-out; }
+.rumble-number { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: #fff8e8; color: var(--plum); font-weight: 700; border: 4px dotted var(--rose); }
+.rumble-text { flex: 1; font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
+.rumble-answer b { font-size: 1.4rem; }
+@keyframes rumble-bloom { from { transform: scale(0.9); opacity: 0.3; } }
+
+.rumble-meter { display: flex; align-items: center; justify-content: space-between; font-size: 1.15rem; }
+.rumble-meter strong { font-size: 1.7rem; color: var(--rose); }
+.rumble-diya { width: 42px; height: 42px; margin-right: 0.3rem; }
+.rumble-diya .bowl { fill: #a4512c; }
+.rumble-diya .flame { fill: none; stroke: #b9a99b; stroke-width: 2; }
+.rumble-diya.lit .flame { fill: var(--marigold); stroke: #d9601f; }
+.rumble-note { min-height: 1.6em; margin: 0.2rem 0; text-align: center; font-size: 1.15rem; font-weight: 600; }
+.rumble-note.hit { color: var(--leaf); }
+.rumble-note.miss { color: var(--rose); }
+
+.rumble-form label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.rumble-form div { display: flex; gap: 0.6rem; }
+.rumble-form input { flex: 1; min-width: 0; padding: 0.7rem 1rem; font-size: 1.25rem; border-radius: 12px;
+  border: 2px solid var(--plum); background: #fff; color: var(--text); }
+.rumble-go { border: 0; border-radius: 12px; padding: 0.7rem 1.4rem; background: var(--rose); color: #fff; font-weight: 700; }
+.rumble-done { text-align: center; font-size: 1.2rem; font-weight: 600; }
+.rumble-done p { margin: 0.3rem 0 0.7rem; }
+.rumble-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+.rumble-quiet { padding: 0.45rem 0.9rem; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-strong); color: var(--text); }
+
+@media (max-width: 640px) {
+  .rumble-grid { grid-template-columns: 1fr 1fr; }
+  .rumble-team { padding: 0.35rem 0.6rem; }
+  .rumble-board { gap: 0.4rem; }
+  .rumble-answer { min-height: 48px; gap: 0.4rem; padding: 0.25rem 0.5rem 0.25rem 0.25rem; }
+  .rumble-number { width: 30px; height: 30px; border-width: 2px; }
+  .rumble-text { font-size: 0.9rem; }
+  .rumble-answer b { font-size: 1.05rem; }
+}
+@media (prefers-reduced-motion: reduce) { .rumble-answer.found { animation: none; } }

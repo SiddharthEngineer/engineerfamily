@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import RumblePage, { TITLE as RUMBLE_TITLE } from './rumble/RumblePage.jsx';
 import UsersPage from './UsersPage.jsx';
 
 function Navbar() {
@@ -44,7 +45,10 @@ function GamesPage() {
     <section className="page-shell games-shell">
       <article className="games-card">
         <h1>Games</h1>
-        <p>Built with the same site framework, but with room for game-first content and cards.</p>
+        <Link className="games-link" to="/games/rumble/">
+          <strong>{RUMBLE_TITLE}</strong>
+          <span>Two teams, 15 categories, 100 points a board. Guess the hidden answers before your diyas go out.</span>
+        </Link>
       </article>
     </section>
   );
@@ -57,6 +61,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/games/" element={<GamesPage />} />
+        <Route path="/games/rumble/" element={<RumblePage />} />
         <Route path="/users/" element={<UsersPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

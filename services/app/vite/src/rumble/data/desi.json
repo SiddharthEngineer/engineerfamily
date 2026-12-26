@@ -1,0 +1,82 @@
+[
+  {
+    "id": "indian-dishes",
+    "name": "Indian Dishes",
+    "emoji": "🍛",
+    "question": "Name a popular Indian main dish you'd order or make for dinner.",
+    "answers": [
+      { "text": "Butter Chicken", "points": 24, "accept": ["butter chicken", "murgh makhani", "chicken makhani", "makhani chicken", "chicken tikka masala", "tikka masala", "chicken tikka", "chicken curry", "chicken", "murgh", "chicken masala", "tandoori chicken", "kadai chicken", "chicken korma"] },
+      { "text": "Biryani", "points": 20, "accept": ["biryani", "biriyani", "briyani", "biriani", "chicken biryani", "veg biryani", "vegetable biryani", "mutton biryani", "goat biryani", "lamb biryani", "hyderabadi biryani", "dum biryani", "pulao", "pulav", "pilaf"] },
+      { "text": "Paneer Curry", "points": 16, "accept": ["paneer", "paneer curry", "paneer tikka", "paneer tikka masala", "palak paneer", "saag paneer", "matar paneer", "mutter paneer", "shahi paneer", "paneer butter masala", "paneer makhani", "kadai paneer", "saag", "malai kofta"] },
+      { "text": "Dal", "points": 12, "accept": ["dal", "daal", "dahl", "dhal", "dal chawal", "dal bhat", "dal rice", "dal makhani", "dal tadka", "dal fry", "lentils", "lentil curry", "lentil soup", "tadka dal", "toor dal", "kali dal"] },
+      { "text": "Dosa", "points": 10, "accept": ["dosa", "dosai", "masala dosa", "plain dosa", "mysore masala dosa", "paper dosa", "rava dosa", "idli", "idly", "idli sambar", "sambar", "sambhar", "uttapam", "south indian food"] },
+      { "text": "Chole / Chana Masala", "points": 8, "accept": ["chole", "chana masala", "channa masala", "chana", "channa", "chole bhature", "chole bhatura", "chhole", "chickpeas", "chickpea curry", "garbanzo beans", "chole puri", "bhature"] },
+      { "text": "Pav Bhaji", "points": 6, "accept": ["pav bhaji", "pau bhaji", "pao bhaji", "pav bhaaji", "bhaji pav", "bhaji", "vada pav", "bhaji and bread", "pav", "mumbai pav bhaji", "misal pav"] },
+      { "text": "Rajma", "points": 4, "accept": ["rajma", "rajma chawal", "rajma rice", "rajmah", "kidney beans", "kidney bean curry", "red beans", "rajma masala", "beans and rice", "red kidney beans"] }
+    ]
+  },
+  {
+    "id": "gujarati-bihari",
+    "name": "Gujarati & Bihari Food",
+    "emoji": "🥘",
+    "question": "Name a favorite Gujarati or Bihari food.",
+    "answers": [
+      { "text": "Dhokla", "points": 23, "accept": ["dhokla", "dhokra", "dokla", "khaman", "khaman dhokla", "khatta dhokla", "nylon khaman", "white dhokla", "rava dhokla", "sandwich dhokla", "idada", "sev khamani"] },
+      { "text": "Litti Chokha", "points": 20, "accept": ["litti chokha", "litti", "chokha", "litti choka", "liti chokha", "baingan chokha", "aloo chokha", "sattu litti", "sattu", "sattu paratha", "sattu ka paratha"] },
+      { "text": "Thepla", "points": 15, "accept": ["thepla", "tepla", "methi thepla", "methi na thepla", "dudhi thepla", "thepla and chai", "dhebra", "debra", "methi dhebra", "thepla with pickle", "thepla chundo"] },
+      { "text": "Undhiyu", "points": 11, "accept": ["undhiyu", "undhiyo", "undhiu", "undiyu", "undhyu", "oondhiya", "undhiya", "surti undhiyu", "undhiyu puri", "winter vegetables", "mixed vegetable curry"] },
+      { "text": "Khandvi", "points": 9, "accept": ["khandvi", "khandavi", "kandvi", "khandwi", "patuli", "patudi", "dahivadi", "besan rolls", "gram flour rolls", "suralichi vadi"] },
+      { "text": "Fafda Jalebi", "points": 8, "accept": ["fafda", "fafda jalebi", "jalebi fafda", "jalebi", "fafada", "phafda", "ganthiya", "gathiya", "gathia", "ganthia", "papdi", "jalebi gathiya"] },
+      { "text": "Handvo", "points": 7, "accept": ["handvo", "handva", "handwo", "handavo", "handvoh", "dudhi handvo", "savory cake", "lentil cake", "vegetable cake", "savory lentil cake"] },
+      { "text": "Thekua", "points": 7, "accept": ["thekua", "tekua", "thokwa", "thekuwa", "khajuria", "tikari", "chhath prasad", "chhath sweet", "chhath puja sweet", "chhath cookies", "bihari cookies", "wheat cookies"] }
+    ]
+  },
+  {
+    "id": "bollywood-stars",
+    "name": "Bollywood Stars",
+    "emoji": "🎬",
+    "question": "Name a famous Bollywood actor or actress.",
+    "answers": [
+      { "text": "Shah Rukh Khan", "points": 30, "accept": ["shah rukh khan", "shahrukh khan", "shah rukh", "shahrukh", "sharukh", "sharukh khan", "srk", "king khan", "king of bollywood", "baadshah", "badshah"] },
+      { "text": "Amitabh Bachchan", "points": 18, "accept": ["amitabh bachchan", "amitabh", "amitab", "amitabh bachan", "amitab bachan", "big b", "amit ji", "amitji", "senior bachchan", "angry young man"] },
+      { "text": "Salman Khan", "points": 13, "accept": ["salman khan", "salman", "sallu", "bhaijaan", "bhaijan", "sallu bhai", "salman bhai", "soloman khan"] },
+      { "text": "Aishwarya Rai", "points": 10, "accept": ["aishwarya rai", "aishwarya", "aishwarya rai bachchan", "aishwarya bachchan", "ash", "aish", "aishwariya", "ashwarya", "ashwarya rai", "aishwariya rai", "rai"] },
+      { "text": "Deepika Padukone", "points": 9, "accept": ["deepika padukone", "deepika", "dipika", "padukone", "deepika padukon", "dipika padukone", "dp", "deepu", "padukon"] },
+      { "text": "Aamir Khan", "points": 8, "accept": ["aamir khan", "aamir", "amir khan", "amir", "ameer khan", "ameer", "aamir kahn", "mr perfectionist", "mister perfectionist"] },
+      { "text": "Priyanka Chopra", "points": 7, "accept": ["priyanka chopra", "priyanka", "priyanka chopra jonas", "priyanka jonas", "chopra", "pc", "peecee", "piggy chops", "preyanka", "nick jonas wife", "pryanka"] },
+      { "text": "Hrithik Roshan", "points": 5, "accept": ["hrithik roshan", "hrithik", "hritik", "ritik", "ritik roshan", "hritik roshan", "roshan", "rithik", "rithik roshan", "duggu", "krrish"] }
+    ]
+  },
+  {
+    "id": "indian-weddings",
+    "name": "Indian Weddings",
+    "emoji": "💍",
+    "question": "Name something you always see at an Indian wedding.",
+    "answers": [
+      { "text": "Dancing & Music", "points": 20, "accept": ["dancing", "dance", "music", "dj", "sangeet", "garba", "raas", "dandiya", "bhangra", "songs", "singing", "dance performances", "choreographed dances", "bollywood songs", "dance floor", "family dances"] },
+      { "text": "Lots of Food", "points": 18, "accept": ["food", "lots of food", "buffet", "dinner", "sweets", "mithai", "desserts", "appetizers", "chaat", "paneer", "gulab jamun", "biryani", "chai", "catering", "snacks", "ladoo", "indian food", "jalebi"] },
+      { "text": "Fancy Indian Outfits", "points": 15, "accept": ["fancy outfits", "indian clothes", "clothes", "outfits", "saree", "sari", "lehenga", "lengha", "sherwani", "kurta", "chaniya choli", "dresses", "red dress", "turban", "safa", "pagdi", "salwar kameez", "colorful clothes"] },
+      { "text": "Mehndi", "points": 12, "accept": ["mehndi", "mehendi", "mehandi", "henna", "henna tattoo", "henna hands", "henna artist", "mehndi artist", "mehndi designs", "bridal mehndi", "bridal henna"] },
+      { "text": "Baraat & Dhol", "points": 11, "accept": ["baraat", "barat", "horse", "groom on a horse", "white horse", "ghodi", "dhol", "drums", "dhol player", "drummer", "procession", "groom entrance", "elephant", "jaan", "parade"] },
+      { "text": "Gold Jewelry", "points": 9, "accept": ["gold", "jewelry", "jewellery", "gold jewelry", "bangles", "necklace", "earrings", "rings", "mangalsutra", "maang tikka", "tikka", "bling", "diamonds", "choora", "nose ring"] },
+      { "text": "Mandap & Flowers", "points": 8, "accept": ["mandap", "flowers", "garland", "garlands", "varmala", "jaimala", "jai mala", "haar", "decorations", "decor", "marigolds", "roses", "stage", "canopy", "petals"] },
+      { "text": "Pandit & Sacred Fire", "points": 7, "accept": ["pandit", "pundit", "priest", "maharaj", "fire", "sacred fire", "holy fire", "agni", "havan", "hawan", "pheras", "saat phere", "seven steps", "prayers", "puja", "pooja", "mantras"] }
+    ]
+  },
+  {
+    "id": "indian-parents",
+    "name": "Indian Parents",
+    "emoji": "👨‍👩‍👧‍👦",
+    "question": "Name something Indian parents love to ask about or brag about.",
+    "answers": [
+      { "text": "Grades & Test Scores", "points": 23, "accept": ["grades", "test scores", "report card", "marks", "gpa", "straight as", "sat score", "sat", "act score", "exam results", "valedictorian", "school", "homework", "studies", "studying", "spelling bee", "math", "honor roll"] },
+      { "text": "Marriage", "points": 19, "accept": ["marriage", "getting married", "when are you getting married", "wedding", "shaadi", "shadi", "boyfriend", "girlfriend", "relationship", "dating", "husband", "wife", "son in law", "daughter in law", "rishta", "biodata"] },
+      { "text": "Job / Doctor / Engineer", "points": 17, "accept": ["job", "career", "work", "doctor", "engineer", "lawyer", "my son the doctor", "medical school", "med school", "promotion", "profession", "software engineer", "google", "company", "occupation", "business"] },
+      { "text": "Did You Eat?", "points": 13, "accept": ["did you eat", "have you eaten", "food", "eating", "khana khaya", "khaana khaya", "are you hungry", "what did you eat", "dinner", "lunch", "cooking", "jamya", "jami lidhu", "eat more", "home cooked food"] },
+      { "text": "College", "points": 10, "accept": ["college", "university", "ivy league", "harvard", "stanford", "mit", "yale", "princeton", "college admissions", "college acceptance", "scholarship", "degree", "masters", "phd", "graduation", "major"] },
+      { "text": "Grandkids", "points": 8, "accept": ["grandkids", "grandchildren", "grandchild", "grandson", "granddaughter", "kids", "children", "baby", "babies", "when are you having kids", "having a baby", "good news", "pota", "poti", "grandbaby"] },
+      { "text": "Salary & Money", "points": 6, "accept": ["salary", "money", "how much do you make", "income", "pay", "paycheck", "savings", "how much did it cost", "price", "bonus", "investments", "stocks", "raise", "a good deal", "discount", "coupons"] },
+      { "text": "House or Car", "points": 4, "accept": ["house", "home", "car", "new house", "new car", "big house", "buying a house", "tesla", "mercedes", "bmw", "toyota", "lexus", "real estate", "property", "honda"] }
+    ]
+  }
+]

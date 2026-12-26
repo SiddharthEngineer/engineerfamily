@@ -50,6 +50,7 @@ def vite_misc_files(filename):
 
 
 @app.route("/games/")
+@app.route("/games/rumble/")
 def games():
     return serve_vite_app()
 

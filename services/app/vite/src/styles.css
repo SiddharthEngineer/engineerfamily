@@ -90,6 +90,26 @@ body {
   margin-top: 0.75rem;
 }
 
+.games-link {
+  display: block;
+  margin-top: 1rem;
+  padding: 1rem 1.2rem;
+  border-radius: 22px 6px;
+  background: #4b1d3f;
+  color: #fff8e8;
+  text-decoration: none;
+}
+
+.games-link:hover {
+  background: #b3245c;
+}
+
+.games-link strong {
+  display: block;
+  font-size: 1.3rem;
+  margin-bottom: 0.25rem;
+}
+
 .users-shell {
   min-height: calc(100vh - 54px);
 }
