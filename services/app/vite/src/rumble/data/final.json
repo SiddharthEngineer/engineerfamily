@@ -1,0 +1,495 @@
+[
+  {
+    "id": "at-home",
+    "name": "At Home",
+    "questions": [
+      {
+        "question": "Name something people look for right before they leave the house.",
+        "answers": [
+          {
+            "text": "Keys",
+            "points": 39,
+            "accept": [
+              "house keys",
+              "car keys"
+            ]
+          },
+          {
+            "text": "Phone",
+            "points": 28,
+            "accept": [
+              "cell phone"
+            ]
+          },
+          {
+            "text": "Wallet",
+            "points": 19,
+            "accept": [
+              "purse"
+            ]
+          },
+          {
+            "text": "Shoes",
+            "points": 14,
+            "accept": []
+          }
+        ]
+      },
+      {
+        "question": "Name a sound that might wake you before your alarm.",
+        "answers": [
+          {
+            "text": "A dog barking",
+            "points": 34,
+            "accept": [
+              "dog",
+              "barking"
+            ]
+          },
+          {
+            "text": "Traffic",
+            "points": 27,
+            "accept": [
+              "car horn",
+              "cars"
+            ]
+          },
+          {
+            "text": "A crying baby",
+            "points": 23,
+            "accept": [
+              "baby",
+              "crying"
+            ]
+          },
+          {
+            "text": "Birds",
+            "points": 16,
+            "accept": [
+              "birdsong",
+              "chirping"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something you might find between the couch cushions.",
+        "answers": [
+          {
+            "text": "Loose change",
+            "points": 36,
+            "accept": [
+              "coins",
+              "money"
+            ]
+          },
+          {
+            "text": "Remote control",
+            "points": 29,
+            "accept": [
+              "remote"
+            ]
+          },
+          {
+            "text": "Crumbs",
+            "points": 21,
+            "accept": [
+              "food"
+            ]
+          },
+          {
+            "text": "A toy",
+            "points": 14,
+            "accept": [
+              "toys"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name a chore people put off until guests are coming.",
+        "answers": [
+          {
+            "text": "Clean the bathroom",
+            "points": 34,
+            "accept": [
+              "bathroom"
+            ]
+          },
+          {
+            "text": "Vacuum",
+            "points": 28,
+            "accept": [
+              "vacuuming"
+            ]
+          },
+          {
+            "text": "Put away clutter",
+            "points": 22,
+            "accept": [
+              "tidy",
+              "declutter"
+            ]
+          },
+          {
+            "text": "Dust",
+            "points": 16,
+            "accept": [
+              "dusting"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something someone eats straight from the container.",
+        "answers": [
+          {
+            "text": "Ice cream",
+            "points": 42,
+            "accept": []
+          },
+          {
+            "text": "Yogurt",
+            "points": 25,
+            "accept": [
+              "yoghurt"
+            ]
+          },
+          {
+            "text": "Leftovers",
+            "points": 19,
+            "accept": []
+          },
+          {
+            "text": "Peanut butter",
+            "points": 14,
+            "accept": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "one-more-bite",
+    "name": "One More Bite",
+    "questions": [
+      {
+        "question": "Name a food people often eat standing up at a party.",
+        "answers": [
+          {
+            "text": "Pizza",
+            "points": 36,
+            "accept": []
+          },
+          {
+            "text": "Chips",
+            "points": 29,
+            "accept": [
+              "chips and dip"
+            ]
+          },
+          {
+            "text": "Sliders",
+            "points": 21,
+            "accept": [
+              "mini burgers"
+            ]
+          },
+          {
+            "text": "Cake",
+            "points": 14,
+            "accept": []
+          }
+        ]
+      },
+      {
+        "question": "Name something people drizzle over pancakes.",
+        "answers": [
+          {
+            "text": "Maple syrup",
+            "points": 47,
+            "accept": [
+              "syrup"
+            ]
+          },
+          {
+            "text": "Honey",
+            "points": 24,
+            "accept": []
+          },
+          {
+            "text": "Chocolate sauce",
+            "points": 16,
+            "accept": [
+              "chocolate syrup"
+            ]
+          },
+          {
+            "text": "Fruit syrup",
+            "points": 13,
+            "accept": [
+              "berry syrup",
+              "strawberry syrup"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something you might buy because it smells good at a bakery.",
+        "answers": [
+          {
+            "text": "Bread",
+            "points": 41,
+            "accept": [
+              "fresh bread"
+            ]
+          },
+          {
+            "text": "Cookies",
+            "points": 28,
+            "accept": []
+          },
+          {
+            "text": "Cinnamon rolls",
+            "points": 19,
+            "accept": [
+              "cinnamon buns"
+            ]
+          },
+          {
+            "text": "Croissants",
+            "points": 12,
+            "accept": []
+          }
+        ]
+      },
+      {
+        "question": "Name a fruit people often put in a smoothie.",
+        "answers": [
+          {
+            "text": "Banana",
+            "points": 38,
+            "accept": []
+          },
+          {
+            "text": "Strawberry",
+            "points": 29,
+            "accept": [
+              "strawberries"
+            ]
+          },
+          {
+            "text": "Mango",
+            "points": 20,
+            "accept": []
+          },
+          {
+            "text": "Blueberry",
+            "points": 13,
+            "accept": [
+              "blueberries"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name a topping you might add to a bowl of chili.",
+        "answers": [
+          {
+            "text": "Cheese",
+            "points": 37,
+            "accept": [
+              "shredded cheese",
+              "cheddar"
+            ]
+          },
+          {
+            "text": "Sour cream",
+            "points": 28,
+            "accept": []
+          },
+          {
+            "text": "Onions",
+            "points": 21,
+            "accept": [
+              "green onions",
+              "scallions"
+            ]
+          },
+          {
+            "text": "Jalapeños",
+            "points": 14,
+            "accept": [
+              "jalapenos"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "out-and-about",
+    "name": "Out and About",
+    "questions": [
+      {
+        "question": "Name something people forget to bring to the beach.",
+        "answers": [
+          {
+            "text": "Sunscreen",
+            "points": 41,
+            "accept": [
+              "sunblock"
+            ]
+          },
+          {
+            "text": "Towel",
+            "points": 27,
+            "accept": [
+              "beach towel"
+            ]
+          },
+          {
+            "text": "Sunglasses",
+            "points": 20,
+            "accept": [
+              "shades"
+            ]
+          },
+          {
+            "text": "A hat",
+            "points": 12,
+            "accept": [
+              "cap"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something you check before picking a restaurant.",
+        "answers": [
+          {
+            "text": "Reviews",
+            "points": 36,
+            "accept": [
+              "ratings"
+            ]
+          },
+          {
+            "text": "Menu",
+            "points": 30,
+            "accept": []
+          },
+          {
+            "text": "Prices",
+            "points": 21,
+            "accept": [
+              "cost"
+            ]
+          },
+          {
+            "text": "Hours",
+            "points": 13,
+            "accept": [
+              "opening hours"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something that can spoil a picnic.",
+        "answers": [
+          {
+            "text": "Rain",
+            "points": 39,
+            "accept": [
+              "bad weather"
+            ]
+          },
+          {
+            "text": "Ants",
+            "points": 28,
+            "accept": []
+          },
+          {
+            "text": "Wind",
+            "points": 21,
+            "accept": []
+          },
+          {
+            "text": "Mosquitoes",
+            "points": 12,
+            "accept": []
+          }
+        ]
+      },
+      {
+        "question": "Name something someone buys at a gas station besides fuel.",
+        "answers": [
+          {
+            "text": "A drink",
+            "points": 34,
+            "accept": [
+              "soda",
+              "water"
+            ]
+          },
+          {
+            "text": "Snacks",
+            "points": 29,
+            "accept": [
+              "chips",
+              "candy"
+            ]
+          },
+          {
+            "text": "Coffee",
+            "points": 23,
+            "accept": []
+          },
+          {
+            "text": "A lottery ticket",
+            "points": 14,
+            "accept": [
+              "lottery"
+            ]
+          }
+        ]
+      },
+      {
+        "question": "Name something people photograph on vacation.",
+        "answers": [
+          {
+            "text": "Landmarks",
+            "points": 38,
+            "accept": [
+              "monuments"
+            ]
+          },
+          {
+            "text": "Scenery",
+            "points": 28,
+            "accept": [
+              "views",
+              "landscape"
+            ]
+          },
+          {
+            "text": "Food",
+            "points": 21,
+            "accept": [
+              "meals"
+            ]
+          },
+          {
+            "text": "Their travel companions",
+            "points": 13,
+            "accept": [
+              "family",
+              "friends"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -47,7 +47,7 @@ function GamesPage() {
         <h1>Games</h1>
         <Link className="games-link" to="/games/rumble/">
           <strong>{RUMBLE_TITLE}</strong>
-          <span>Two teams, 15 categories, 100 points a board. Guess the hidden answers before your diyas go out.</span>
+          <span>Two teams buzz in across 15 categories, then the winners race for 200 points in the final.</span>
         </Link>
       </article>
     </section>

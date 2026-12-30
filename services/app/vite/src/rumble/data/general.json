@@ -1,1081 +1,260 @@
 [
- {
-  "id": "in-the-fridge",
-  "name": "In the Fridge",
-  "emoji": "🧊",
-  "question": "Name something you will always find in your family's fridge.",
-  "answers": [
-   {
-    "text": "Milk",
-    "points": 24,
-    "accept": [
-     "milk",
-     "doodh",
-     "dudh",
-     "whole milk",
-     "two percent milk",
-     "2 milk",
-     "skim milk",
-     "almond milk",
-     "oat milk",
-     "soy milk",
-     "lactose free milk",
-     "gallon of milk",
-     "chocolate milk",
-     "creamer",
-     "half and half"
+  {
+    "id": "in-the-fridge",
+    "name": "Fridge Detectives",
+    "emoji": "🧊",
+    "question": "Name something people sniff to see if it is still good.",
+    "answers": [
+      {
+        "text": "Milk",
+        "points": 41,
+        "accept": []
+      },
+      {
+        "text": "Leftovers",
+        "points": 25,
+        "accept": [
+          "leftover food"
+        ]
+      },
+      {
+        "text": "Meat",
+        "points": 16,
+        "accept": [
+          "chicken",
+          "deli meat"
+        ]
+      },
+      {
+        "text": "Yogurt",
+        "points": 11,
+        "accept": [
+          "yoghurt",
+          "curd"
+        ]
+      },
+      {
+        "text": "Cheese",
+        "points": 7,
+        "accept": []
+      }
     ]
-   },
-   {
-    "text": "Yogurt / Dahi",
-    "points": 20,
-    "accept": [
-     "yogurt",
-     "yoghurt",
-     "dahi",
-     "curd",
-     "homemade yogurt",
-     "homemade dahi",
-     "greek yogurt",
-     "raita",
-     "chaas",
-     "chhaas",
-     "chaach",
-     "buttermilk",
-     "lassi",
-     "shrikhand",
-     "plain yogurt",
-     "tub of yogurt"
+  },
+  {
+    "id": "road-trip",
+    "name": "The Car Just Left",
+    "emoji": "🚗",
+    "question": "Name something that can make a family turn around ten minutes into a road trip.",
+    "answers": [
+      {
+        "text": "Forgot a phone",
+        "points": 25,
+        "accept": [
+          "phone",
+          "cellphone"
+        ]
+      },
+      {
+        "text": "Someone needs the bathroom",
+        "points": 20,
+        "accept": [
+          "bathroom",
+          "restroom",
+          "toilet"
+        ]
+      },
+      {
+        "text": "Left the stove on",
+        "points": 16,
+        "accept": [
+          "stove",
+          "oven"
+        ]
+      },
+      {
+        "text": "Forgot the luggage",
+        "points": 13,
+        "accept": [
+          "luggage",
+          "suitcase",
+          "bag"
+        ]
+      },
+      {
+        "text": "Forgot medicine",
+        "points": 10,
+        "accept": [
+          "medicine",
+          "medication"
+        ]
+      },
+      {
+        "text": "Forgot a wallet",
+        "points": 7,
+        "accept": [
+          "wallet",
+          "purse"
+        ]
+      },
+      {
+        "text": "Forgot the keys",
+        "points": 5,
+        "accept": [
+          "keys"
+        ]
+      },
+      {
+        "text": "Left the garage open",
+        "points": 4,
+        "accept": [
+          "garage door",
+          "garage"
+        ]
+      }
     ]
-   },
-   {
-    "text": "Leftovers",
-    "points": 15,
-    "accept": [
-     "leftover",
-     "leftover dal",
-     "dal",
-     "daal",
-     "leftover sabzi",
-     "sabzi",
-     "sabji",
-     "shaak",
-     "shak",
-     "leftover rice",
-     "rice",
-     "leftover food",
-     "leftover pizza",
-     "leftover curry",
-     "curry",
-     "last night's dinner",
-     "yesterday's food",
-     "old food",
-     "khichdi",
-     "kadhi",
-     "tupperware",
-     "food containers"
+  },
+  {
+    "id": "airport-india",
+    "name": "Airport Goodbyes",
+    "emoji": "✈️",
+    "question": "Name something you double-check before leaving home for an international flight.",
+    "answers": [
+      {
+        "text": "Passport",
+        "points": 37,
+        "accept": []
+      },
+      {
+        "text": "Flight time",
+        "points": 23,
+        "accept": [
+          "departure time",
+          "flight schedule"
+        ]
+      },
+      {
+        "text": "Tickets",
+        "points": 15,
+        "accept": [
+          "boarding pass",
+          "ticket"
+        ]
+      },
+      {
+        "text": "Luggage weight",
+        "points": 13,
+        "accept": [
+          "bag weight",
+          "weight limit"
+        ]
+      },
+      {
+        "text": "Visa",
+        "points": 8,
+        "accept": [
+          "travel visa"
+        ]
+      },
+      {
+        "text": "Ride to the airport",
+        "points": 4,
+        "accept": [
+          "airport ride",
+          "taxi"
+        ]
+      }
     ]
-   },
-   {
-    "text": "Vegetables",
-    "points": 12,
-    "accept": [
-     "vegetable",
-     "veggies",
-     "produce",
-     "green chilies",
-     "green chillies",
-     "chilies",
-     "chili peppers",
-     "mirchi",
-     "cilantro",
-     "coriander",
-     "dhania",
-     "kothmir",
-     "tomato",
-     "spinach",
-     "palak",
-     "okra",
-     "bhindi",
-     "cauliflower",
-     "gobi",
-     "carrots",
-     "cucumber",
-     "lettuce",
-     "salad",
-     "bell pepper",
-     "ginger",
-     "broccoli",
-     "onion",
-     "lemon",
-     "lime"
+  },
+  {
+    "id": "morning-routine",
+    "name": "Running Late",
+    "emoji": "⏰",
+    "question": "Name something people skip when they oversleep.",
+    "answers": [
+      {
+        "text": "Breakfast",
+        "points": 39,
+        "accept": [
+          "eating breakfast"
+        ]
+      },
+      {
+        "text": "Shower",
+        "points": 27,
+        "accept": [
+          "showering",
+          "bath"
+        ]
+      },
+      {
+        "text": "Making the bed",
+        "points": 15,
+        "accept": [
+          "make the bed"
+        ]
+      },
+      {
+        "text": "Coffee",
+        "points": 11,
+        "accept": [
+          "making coffee"
+        ]
+      },
+      {
+        "text": "Their workout",
+        "points": 8,
+        "accept": [
+          "exercise",
+          "workout"
+        ]
+      }
     ]
-   },
-   {
-    "text": "Eggs",
-    "points": 9,
-    "accept": [
-     "egg",
-     "anda",
-     "ande",
-     "carton of eggs",
-     "dozen eggs",
-     "egg carton",
-     "egg whites",
-     "boiled eggs",
-     "hard boiled eggs",
-     "brown eggs"
+  },
+  {
+    "id": "family-party",
+    "name": "Party Leftovers",
+    "emoji": "🎉",
+    "question": "Name something a host might send home with guests after a party.",
+    "answers": [
+      {
+        "text": "Leftover dinner",
+        "points": 36,
+        "accept": [
+          "leftovers",
+          "food"
+        ]
+      },
+      {
+        "text": "Cake or dessert",
+        "points": 27,
+        "accept": [
+          "cake",
+          "dessert",
+          "sweets"
+        ]
+      },
+      {
+        "text": "Party favors",
+        "points": 18,
+        "accept": [
+          "goody bag",
+          "goodie bag"
+        ]
+      },
+      {
+        "text": "Balloons",
+        "points": 12,
+        "accept": [
+          "balloon"
+        ]
+      },
+      {
+        "text": "Flowers",
+        "points": 7,
+        "accept": [
+          "centerpiece"
+        ]
+      }
     ]
-   },
-   {
-    "text": "Pickles & Sauces",
-    "points": 8,
-    "accept": [
-     "pickle",
-     "achaar",
-     "achar",
-     "athanu",
-     "athana",
-     "mango pickle",
-     "lemon pickle",
-     "chutney",
-     "green chutney",
-     "mint chutney",
-     "tamarind chutney",
-     "ketchup",
-     "hot sauce",
-     "sriracha",
-     "sauce",
-     "condiments",
-     "mayo",
-     "mayonnaise",
-     "mustard",
-     "salsa",
-     "salad dressing",
-     "ranch",
-     "jam",
-     "chhundo",
-     "chundo"
-    ]
-   },
-   {
-    "text": "Butter, Cheese, Paneer",
-    "points": 7,
-    "accept": [
-     "butter",
-     "cheese",
-     "paneer",
-     "makhan",
-     "amul butter",
-     "amul",
-     "sliced cheese",
-     "shredded cheese",
-     "string cheese",
-     "cream cheese",
-     "mozzarella",
-     "cheddar",
-     "ghee",
-     "margarine",
-     "stick of butter"
-    ]
-   },
-   {
-    "text": "Fruit",
-    "points": 5,
-    "accept": [
-     "fruit",
-     "phal",
-     "apple",
-     "grapes",
-     "berries",
-     "strawberries",
-     "blueberries",
-     "orange",
-     "mango",
-     "watermelon",
-     "melon",
-     "pineapple",
-     "pomegranate",
-     "papaya",
-     "cut fruit",
-     "pears",
-     "kiwi",
-     "cherries",
-     "banana"
-    ]
-   }
-  ]
- },
- {
-  "id": "road-trip",
-  "name": "Road Trip Packing",
-  "emoji": "🚗",
-  "question": "Name something your family packs for a long road trip.",
-  "answers": [
-   {
-    "text": "Snacks",
-    "points": 28,
-    "accept": [
-     "snack",
-     "nasta",
-     "nashta",
-     "naasto",
-     "nasto",
-     "chips",
-     "chevdo",
-     "chivda",
-     "chevda",
-     "sev",
-     "mixture",
-     "khakhra",
-     "chakri",
-     "murukku",
-     "namkeen",
-     "bhujia",
-     "cookies",
-     "biscuits",
-     "parle g",
-     "granola bars",
-     "trail mix",
-     "nuts",
-     "candy",
-     "popcorn",
-     "junk food",
-     "pretzels",
-     "gum",
-     "fruit"
-    ]
-   },
-   {
-    "text": "Water & Drinks",
-    "points": 18,
-    "accept": [
-     "water",
-     "drinks",
-     "water bottles",
-     "bottled water",
-     "pani",
-     "paani",
-     "case of water",
-     "juice",
-     "soda",
-     "pop",
-     "coke",
-     "gatorade",
-     "chai",
-     "tea",
-     "thermos",
-     "thermos of chai",
-     "coffee",
-     "beverages",
-     "energy drinks"
-    ]
-   },
-   {
-    "text": "Thepla & Home Food",
-    "points": 15,
-    "accept": [
-     "thepla",
-     "dhebra",
-     "home food",
-     "homemade food",
-     "food",
-     "paratha",
-     "puri",
-     "poori",
-     "litti",
-     "litti chokha",
-     "thekua",
-     "aloo sabzi",
-     "sukhi bhaji",
-     "roti",
-     "sandwiches",
-     "lunch",
-     "meals",
-     "tiffin",
-     "packed lunch",
-     "pickle",
-     "achar",
-     "achaar",
-     "dhokla",
-     "handvo",
-     "idli"
-    ]
-   },
-   {
-    "text": "Clothes",
-    "points": 12,
-    "accept": [
-     "clothing",
-     "outfits",
-     "suitcase",
-     "luggage",
-     "bags",
-     "jacket",
-     "sweater",
-     "hoodie",
-     "shoes",
-     "chappals",
-     "slippers",
-     "sandals",
-     "socks",
-     "underwear",
-     "pajamas",
-     "shirts",
-     "pants",
-     "swimsuit",
-     "extra clothes",
-     "change of clothes",
-     "kapda",
-     "kapde"
-    ]
-   },
-   {
-    "text": "Phone & Chargers",
-    "points": 9,
-    "accept": [
-     "phone",
-     "charger",
-     "phone charger",
-     "car charger",
-     "cell phone",
-     "mobile",
-     "power bank",
-     "battery pack",
-     "charging cable",
-     "gps",
-     "electronics",
-     "ipad",
-     "tablet",
-     "laptop",
-     "headphones",
-     "airpods",
-     "camera"
-    ]
-   },
-   {
-    "text": "Pillows & Blankets",
-    "points": 7,
-    "accept": [
-     "pillow",
-     "blanket",
-     "neck pillow",
-     "travel pillow",
-     "bedding",
-     "bedsheet",
-     "chadar",
-     "sleeping bag",
-     "comforter",
-     "throw blanket",
-     "something to sleep with"
-    ]
-   },
-   {
-    "text": "Medicine & Toiletries",
-    "points": 6,
-    "accept": [
-     "medicine",
-     "toiletries",
-     "toothbrush",
-     "toothpaste",
-     "first aid kit",
-     "first aid",
-     "tylenol",
-     "advil",
-     "motion sickness pills",
-     "dramamine",
-     "pills",
-     "vitamins",
-     "sunscreen",
-     "tissues",
-     "toilet paper",
-     "wipes",
-     "wet wipes",
-     "hand sanitizer",
-     "paper towels",
-     "napkins",
-     "soap",
-     "shampoo",
-     "deodorant",
-     "vicks"
-    ]
-   },
-   {
-    "text": "Games & Music",
-    "points": 5,
-    "accept": [
-     "games",
-     "music",
-     "cards",
-     "playing cards",
-     "deck of cards",
-     "uno",
-     "board games",
-     "playlist",
-     "songs",
-     "bollywood songs",
-     "antakshari",
-     "books",
-     "toys",
-     "movies",
-     "speaker",
-     "coloring books",
-     "video games",
-     "nintendo switch",
-     "entertainment",
-     "activities"
-    ]
-   }
-  ]
- },
- {
-  "id": "airport-india",
-  "name": "Suitcase to India",
-  "emoji": "🧳",
-  "question": "Name something in your suitcase when you fly to India to see relatives.",
-  "answers": [
-   {
-    "text": "Chocolate & Candy",
-    "points": 28,
-    "accept": [
-     "chocolate",
-     "candy",
-     "sweets",
-     "hersheys",
-     "kisses",
-     "hershey kisses",
-     "ferrero rocher",
-     "ferrero",
-     "kit kat",
-     "snickers",
-     "twix",
-     "reeses",
-     "m and ms",
-     "mms",
-     "m&ms",
-     "lindt",
-     "lindor",
-     "ghirardelli",
-     "toblerone",
-     "skittles",
-     "starburst",
-     "gummy bears",
-     "gum",
-     "jolly ranchers",
-     "dove chocolate",
-     "costco chocolate"
-    ]
-   },
-   {
-    "text": "Clothes",
-    "points": 19,
-    "accept": [
-     "clothing",
-     "outfits",
-     "indian clothes",
-     "wedding clothes",
-     "kurta",
-     "sari",
-     "saree",
-     "lehenga",
-     "chaniya choli",
-     "salwar",
-     "sherwani",
-     "shirts",
-     "t shirts",
-     "jeans",
-     "pants",
-     "shorts",
-     "pajamas",
-     "underwear",
-     "socks",
-     "jacket",
-     "sweater",
-     "kapda",
-     "kapde"
-    ]
-   },
-   {
-    "text": "Gifts for Relatives",
-    "points": 14,
-    "accept": [
-     "gift",
-     "presents",
-     "toys",
-     "gifts for family",
-     "gifts for cousins",
-     "souvenirs",
-     "legos",
-     "lego",
-     "purse",
-     "handbag",
-     "wallet",
-     "bath and body works",
-     "stuff for cousins",
-     "things people asked for",
-     "kids toys",
-     "watch",
-     "jewelry"
-    ]
-   },
-   {
-    "text": "Nuts & Snacks",
-    "points": 11,
-    "accept": [
-     "nuts",
-     "snacks",
-     "almonds",
-     "badam",
-     "pistachios",
-     "pista",
-     "cashews",
-     "kaju",
-     "walnuts",
-     "akhrot",
-     "dry fruit",
-     "dried fruit",
-     "costco nuts",
-     "trail mix",
-     "granola bars",
-     "chips",
-     "food",
-     "cookies",
-     "protein bars",
-     "cranberries",
-     "peanut butter"
-    ]
-   },
-   {
-    "text": "Phones & Electronics",
-    "points": 9,
-    "accept": [
-     "phone",
-     "electronics",
-     "iphone",
-     "ipad",
-     "laptop",
-     "tablet",
-     "charger",
-     "adapter",
-     "plug adapter",
-     "converter",
-     "power bank",
-     "airpods",
-     "headphones",
-     "camera",
-     "smartwatch",
-     "apple watch",
-     "macbook",
-     "gadgets",
-     "kindle"
-    ]
-   },
-   {
-    "text": "Medicine & Vitamins",
-    "points": 8,
-    "accept": [
-     "medicine",
-     "vitamins",
-     "medication",
-     "pills",
-     "tylenol",
-     "advil",
-     "ibuprofen",
-     "pepto bismol",
-     "pepto",
-     "tums",
-     "imodium",
-     "multivitamins",
-     "supplements",
-     "fish oil",
-     "first aid kit",
-     "bug spray",
-     "mosquito repellent",
-     "allergy medicine",
-     "malaria pills",
-     "bengay",
-     "antibiotics",
-     "dava",
-     "dawai"
-    ]
-   },
-   {
-    "text": "Perfume & Toiletries",
-    "points": 7,
-    "accept": [
-     "perfume",
-     "toiletries",
-     "cologne",
-     "lotion",
-     "shampoo",
-     "conditioner",
-     "soap",
-     "dove soap",
-     "body wash",
-     "body spray",
-     "makeup",
-     "lipstick",
-     "toothbrush",
-     "toothpaste",
-     "deodorant",
-     "sunscreen",
-     "hand sanitizer",
-     "wet wipes",
-     "wipes",
-     "toilet paper",
-     "razors",
-     "cosmetics"
-    ]
-   },
-   {
-    "text": "Shoes",
-    "points": 4,
-    "accept": [
-     "shoe",
-     "sneakers",
-     "nikes",
-     "nike",
-     "adidas",
-     "skechers",
-     "tennis shoes",
-     "running shoes",
-     "sandals",
-     "chappals",
-     "slippers",
-     "flip flops",
-     "heels",
-     "crocs",
-     "jutti",
-     "mojari",
-     "joota"
-    ]
-   }
-  ]
- },
- {
-  "id": "morning-routine",
-  "name": "Morning Routine",
-  "emoji": "🌅",
-  "question": "Name something people do first thing in the morning.",
-  "answers": [
-   {
-    "text": "Brush Teeth",
-    "points": 25,
-    "accept": [
-     "brush",
-     "brushing teeth",
-     "brush your teeth",
-     "teeth",
-     "toothbrush",
-     "toothpaste",
-     "mouthwash",
-     "floss",
-     "clean teeth",
-     "clean tongue",
-     "tongue scraper",
-     "datun",
-     "rinse mouth"
-    ]
-   },
-   {
-    "text": "Drink Chai or Coffee",
-    "points": 21,
-    "accept": [
-     "chai",
-     "coffee",
-     "tea",
-     "drink chai",
-     "drink tea",
-     "drink coffee",
-     "make chai",
-     "make tea",
-     "make coffee",
-     "cha",
-     "have chai",
-     "have coffee",
-     "chai nashta",
-     "caffeine",
-     "starbucks",
-     "masala chai"
-    ]
-   },
-   {
-    "text": "Check Phone",
-    "points": 16,
-    "accept": [
-     "phone",
-     "look at phone",
-     "whatsapp",
-     "good morning messages",
-     "good morning texts",
-     "text",
-     "texting",
-     "email",
-     "check email",
-     "instagram",
-     "social media",
-     "scroll",
-     "scrolling",
-     "news",
-     "read news",
-     "check messages",
-     "check the time",
-     "check the weather",
-     "facebook",
-     "tiktok",
-     "youtube",
-     "check instagram",
-     "check whatsapp",
-     "check social media",
-     "scroll phone"
-    ]
-   },
-   {
-    "text": "Use the Bathroom",
-    "points": 11,
-    "accept": [
-     "bathroom",
-     "go to the bathroom",
-     "toilet",
-     "restroom",
-     "pee",
-     "poop",
-     "washroom",
-     "loo",
-     "use the toilet",
-     "go pee",
-     "potty",
-     "number one",
-     "number two",
-     "bathroom break"
-    ]
-   },
-   {
-    "text": "Shower & Wash Up",
-    "points": 9,
-    "accept": [
-     "shower",
-     "bath",
-     "bathe",
-     "take a shower",
-     "showering",
-     "take a bath",
-     "wash face",
-     "wash your face",
-     "washing face",
-     "wash up",
-     "nahana",
-     "nahva",
-     "snan",
-     "freshen up",
-     "wash hands",
-     "wash hair",
-     "shave",
-     "skincare",
-     "get cleaned up"
-    ]
-   },
-   {
-    "text": "Pray",
-    "points": 7,
-    "accept": [
-     "prayer",
-     "praying",
-     "puja",
-     "pooja",
-     "do puja",
-     "mandir",
-     "light a diva",
-     "diva",
-     "diya",
-     "light diya",
-     "aarti",
-     "arti",
-     "bhajan",
-     "chant",
-     "mantra",
-     "darshan",
-     "surya namaskar",
-     "meditate",
-     "meditation",
-     "thank god",
-     "agarbatti",
-     "swadhyay",
-     "mala"
-    ]
-   },
-   {
-    "text": "Eat Breakfast",
-    "points": 6,
-    "accept": [
-     "breakfast",
-     "eat",
-     "eating",
-     "nashta",
-     "nasto",
-     "cereal",
-     "eggs",
-     "toast",
-     "make breakfast",
-     "cook",
-     "food",
-     "have breakfast",
-     "poha",
-     "bataka poha",
-     "paratha",
-     "oatmeal",
-     "upma",
-     "pack lunch"
-    ]
-   },
-   {
-    "text": "Exercise or Stretch",
-    "points": 5,
-    "accept": [
-     "exercise",
-     "stretch",
-     "exercising",
-     "stretching",
-     "workout",
-     "work out",
-     "yoga",
-     "do yoga",
-     "walk",
-     "go for a walk",
-     "walking",
-     "run",
-     "running",
-     "jog",
-     "jogging",
-     "gym",
-     "go to the gym",
-     "lift weights",
-     "pushups",
-     "pranayam",
-     "walk the dog"
-    ]
-   }
-  ]
- },
- {
-  "id": "family-party",
-  "name": "Big Family Party",
-  "emoji": "🎉",
-  "question": "Name something that happens at every big family party.",
-  "answers": [
-   {
-    "text": "Eat Lots of Food",
-    "points": 27,
-    "accept": [
-     "food",
-     "eat",
-     "eating",
-     "dinner",
-     "lunch",
-     "overeating",
-     "eat too much",
-     "too much food",
-     "buffet",
-     "potluck",
-     "appetizers",
-     "samosas",
-     "biryani",
-     "pani puri",
-     "chaat",
-     "snacks",
-     "cooking",
-     "feast",
-     "barbecue",
-     "bbq",
-     "khana",
-     "jaman",
-     "pizza",
-     "catering",
-     "second helpings",
-     "cake",
-     "cut cake",
-     "cutting cake",
-     "dessert"
-    ]
-   },
-   {
-    "text": "Dancing & Music",
-    "points": 18,
-    "accept": [
-     "dance",
-     "dancing",
-     "music",
-     "garba",
-     "raas",
-     "dandiya",
-     "bhangra",
-     "singing",
-     "sing",
-     "karaoke",
-     "antakshari",
-     "bollywood songs",
-     "songs",
-     "dance party",
-     "dj",
-     "loud music",
-     "dance performance",
-     "kids performing"
-    ]
-   },
-   {
-    "text": "Group Photos",
-    "points": 14,
-    "accept": [
-     "photo",
-     "pictures",
-     "pics",
-     "group photo",
-     "family photo",
-     "family picture",
-     "take pictures",
-     "taking photos",
-     "selfie",
-     "photo shoot",
-     "photography",
-     "video",
-     "taking videos",
-     "photo booth",
-     "posing"
-    ]
-   },
-   {
-    "text": "Playing Games",
-    "points": 11,
-    "accept": [
-     "games",
-     "play games",
-     "cards",
-     "playing cards",
-     "card games",
-     "teen patti",
-     "rummy",
-     "uno",
-     "poker",
-     "board games",
-     "carrom",
-     "charades",
-     "housie",
-     "tambola",
-     "bingo",
-     "family feud",
-     "ping pong",
-     "cricket",
-     "video games",
-     "mafia",
-     "trivia",
-     "competition"
-    ]
-   },
-   {
-    "text": "Gossip & Chatting",
-    "points": 9,
-    "accept": [
-     "gossip",
-     "talking",
-     "talk",
-     "chatting",
-     "chat",
-     "catching up",
-     "conversation",
-     "gup shup",
-     "gupshup",
-     "gapshap",
-     "telling stories",
-     "stories",
-     "old stories",
-     "jokes",
-     "laughing",
-     "laughter",
-     "storytelling",
-     "talk about politics",
-     "aunties gossiping",
-     "reminiscing"
-    ]
-   },
-   {
-    "text": "Nosy Questions",
-    "points": 8,
-    "accept": [
-     "questions",
-     "personal questions",
-     "asked about marriage",
-     "when are you getting married",
-     "marriage questions",
-     "marriage",
-     "matchmaking",
-     "asked about school",
-     "asked about grades",
-     "grades",
-     "asked about job",
-     "when are you having kids",
-     "you've gotten so tall",
-     "comparing kids",
-     "advice",
-     "life advice",
-     "unwanted advice",
-     "lectures",
-     "embarrassing questions"
-    ]
-   },
-   {
-    "text": "Someone Arrives Late",
-    "points": 7,
-    "accept": [
-     "late",
-     "arriving late",
-     "people come late",
-     "running late",
-     "showing up late",
-     "late guests",
-     "everyone is late",
-     "indian standard time",
-     "indian time",
-     "ist",
-     "starts late",
-     "long goodbyes",
-     "long goodbye",
-     "goodbyes",
-     "staying late",
-     "nobody leaves",
-     "saying bye for an hour",
-     "someone late",
-     "someone is late",
-     "someone comes late",
-     "people are late",
-     "being late"
-    ]
-   },
-   {
-    "text": "Kids Running Around",
-    "points": 6,
-    "accept": [
-     "kids",
-     "children",
-     "kids playing",
-     "kids running",
-     "running around",
-     "kids screaming",
-     "screaming",
-     "yelling",
-     "crying baby",
-     "baby crying",
-     "kids crying",
-     "kids fighting",
-     "noise",
-     "chaos",
-     "loud",
-     "cousins playing",
-     "spills",
-     "someone spills something",
-     "breaking something",
-     "hide and seek"
-    ]
-   }
-  ]
- }
+  }
 ]

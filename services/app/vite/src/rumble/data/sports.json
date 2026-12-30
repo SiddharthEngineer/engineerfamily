@@ -1,82 +1,246 @@
 [
   {
     "id": "cricket-legends",
-    "name": "Cricket Legends",
+    "name": "Backyard Cricket",
     "emoji": "🏏",
-    "question": "Name a famous Indian cricketer.",
+    "question": "Name something that gets used as a wicket in backyard cricket.",
     "answers": [
-      { "text": "Virat Kohli", "points": 26, "accept": ["virat kohli", "virat", "kohli", "koli", "kohly", "king kohli", "vk", "cheeku", "chiku", "chikoo"] },
-      { "text": "Sachin Tendulkar", "points": 24, "accept": ["sachin tendulkar", "sachin", "tendulkar", "tendulker", "sachin ramesh tendulkar", "little master", "master blaster", "god of cricket", "srt"] },
-      { "text": "MS Dhoni", "points": 20, "accept": ["ms dhoni", "m s dhoni", "dhoni", "doni", "mahendra singh dhoni", "mahendra", "mahi", "msd", "captain cool", "thala"] },
-      { "text": "Rohit Sharma", "points": 10, "accept": ["rohit sharma", "rohit", "hitman", "hit man", "ro hit", "rohith", "rohith sharma"] },
-      { "text": "Jasprit Bumrah", "points": 7, "accept": ["jasprit bumrah", "jasprit", "bumrah", "boomrah", "bumra", "boom boom bumrah", "jassi", "jaspreet bumrah", "jaspreet"] },
-      { "text": "Kapil Dev", "points": 6, "accept": ["kapil dev", "kapil", "kapil paaji", "kapil paji", "kapildev", "haryana hurricane", "dev"] },
-      { "text": "Rahul Dravid", "points": 4, "accept": ["rahul dravid", "dravid", "the wall", "wall", "jammy", "mr dependable", "dravid the wall"] },
-      { "text": "Sourav Ganguly", "points": 3, "accept": ["sourav ganguly", "ganguly", "sourav", "saurav", "saurav ganguly", "ganguli", "dada", "prince of kolkata", "bengal tiger"] }
+      {
+        "text": "An actual set of stumps",
+        "points": 35,
+        "accept": [
+          "stumps",
+          "cricket stumps"
+        ]
+      },
+      {
+        "text": "A trash bin",
+        "points": 26,
+        "accept": [
+          "trash can",
+          "dustbin",
+          "bin"
+        ]
+      },
+      {
+        "text": "A chair",
+        "points": 19,
+        "accept": [
+          "plastic chair",
+          "stool"
+        ]
+      },
+      {
+        "text": "Marks on a wall",
+        "points": 12,
+        "accept": [
+          "chalk marks",
+          "wall"
+        ]
+      },
+      {
+        "text": "A stack of bricks",
+        "points": 8,
+        "accept": [
+          "bricks"
+        ]
+      }
     ]
   },
   {
     "id": "sports-desis-play",
-    "name": "Sports Desi Kids Play",
-    "emoji": "🏸",
-    "question": "Name a sport or game Indian American kids grow up playing.",
+    "name": "Rain Delay",
+    "emoji": "🌧️",
+    "question": "Name something players do when rain interrupts an outdoor game.",
     "answers": [
-      { "text": "Basketball", "points": 20, "accept": ["basketball", "basket ball", "bball", "b ball", "hoops", "shooting hoops", "pickup basketball", "rec basketball", "nba"] },
-      { "text": "Soccer", "points": 18, "accept": ["soccer", "futbol", "footy", "indoor soccer", "soccer ball", "futsal", "travel soccer", "rec soccer", "ayso"] },
-      { "text": "Tennis", "points": 17, "accept": ["tennis", "lawn tennis", "tennis lessons", "tennis team", "doubles tennis", "varsity tennis", "usta"] },
-      { "text": "Cricket", "points": 14, "accept": ["cricket", "gully cricket", "backyard cricket", "tennis ball cricket", "street cricket", "box cricket", "driveway cricket", "bat and ball"] },
-      { "text": "Badminton", "points": 11, "accept": ["badminton", "badmiton", "badmitten", "badminten", "shuttlecock", "shuttle cock", "birdie", "backyard badminton"] },
-      { "text": "Swimming", "points": 8, "accept": ["swimming", "swim", "swim team", "swim lessons", "swimming lessons", "swim club", "pool", "diving"] },
-      { "text": "Table Tennis", "points": 7, "accept": ["table tennis", "ping pong", "pingpong", "ping pong table", "tt", "tabletennis", "basement ping pong"] },
-      { "text": "Chess or Carrom", "points": 5, "accept": ["chess", "carrom", "carom", "carrom board", "carromboard", "karam", "caram", "carroms", "chess club", "shatranj", "ludo", "board games", "chess or carrom"] }
+      {
+        "text": "Look for shelter",
+        "points": 35,
+        "accept": [
+          "find shelter",
+          "go inside",
+          "take cover"
+        ]
+      },
+      {
+        "text": "Check the forecast",
+        "points": 24,
+        "accept": [
+          "check weather",
+          "weather app"
+        ]
+      },
+      {
+        "text": "Cover the equipment",
+        "points": 18,
+        "accept": [
+          "cover gear",
+          "bring gear in"
+        ]
+      },
+      {
+        "text": "Get a snack",
+        "points": 13,
+        "accept": [
+          "eat",
+          "grab food"
+        ]
+      },
+      {
+        "text": "Play in the rain",
+        "points": 10,
+        "accept": [
+          "keep playing",
+          "continue the game"
+        ]
+      }
     ]
   },
   {
     "id": "nba-stars",
-    "name": "NBA Stars",
+    "name": "Pickup Basketball",
     "emoji": "🏀",
-    "question": "Name a famous NBA player, past or present.",
+    "question": "Name something players argue about in a basketball game with no referee.",
     "answers": [
-      { "text": "Michael Jordan", "points": 23, "accept": ["michael jordan", "jordan", "mj", "air jordan", "his airness", "michael", "mike jordan", "michael jeffrey jordan"] },
-      { "text": "LeBron James", "points": 22, "accept": ["lebron james", "lebron", "king james", "le bron", "labron", "labron james", "bron", "lbj", "the chosen one"] },
-      { "text": "Stephen Curry", "points": 18, "accept": ["stephen curry", "steph curry", "steph", "curry", "stephen", "steph currie", "stef curry", "steven curry", "chef curry", "wardell curry"] },
-      { "text": "Kobe Bryant", "points": 15, "accept": ["kobe bryant", "kobe", "bryant", "black mamba", "mamba", "koby", "kobe bean bryant", "koby bryant", "kobe briant"] },
-      { "text": "Shaquille O'Neal", "points": 8, "accept": ["shaquille oneal", "shaquille o neal", "shaq", "shaquille", "oneal", "o neal", "shaq oneal", "shaq diesel", "big aristotle", "shack"] },
-      { "text": "Kevin Durant", "points": 6, "accept": ["kevin durant", "durant", "kd", "kevin", "k d", "durantula", "slim reaper", "easy money sniper", "kevin duran"] },
-      { "text": "Magic Johnson", "points": 5, "accept": ["magic johnson", "magic", "earvin johnson", "earvin magic johnson", "earvin", "ervin johnson", "majic johnson"] },
-      { "text":"Giannis", "points": 3, "accept": ["giannis antetokounmpo", "giannis", "antetokounmpo", "greek freak", "yannis", "gianis", "janis", "giannis a", "yiannis"] }
+      {
+        "text": "A foul",
+        "points": 38,
+        "accept": [
+          "contact",
+          "fouls"
+        ]
+      },
+      {
+        "text": "Who touched it last",
+        "points": 26,
+        "accept": [
+          "out of bounds",
+          "last touch"
+        ]
+      },
+      {
+        "text": "The score",
+        "points": 17,
+        "accept": [
+          "score"
+        ]
+      },
+      {
+        "text": "Traveling",
+        "points": 12,
+        "accept": [
+          "travel",
+          "steps"
+        ]
+      },
+      {
+        "text": "Whether it was a three",
+        "points": 7,
+        "accept": [
+          "three pointer",
+          "three point shot"
+        ]
+      }
     ]
   },
   {
     "id": "nfl-teams",
-    "name": "NFL Fan Favorites",
-    "emoji": "🏈",
-    "question": "Name an NFL team with a huge fan base.",
+    "name": "Superstitious Fans",
+    "emoji": "🧢",
+    "question": "Name something a superstitious sports fan might do for good luck.",
     "answers": [
-      { "text": "Dallas Cowboys", "points": 24, "accept": ["dallas cowboys", "cowboys", "dallas", "americas team", "america s team", "cowboy", "the boys", "dem boyz", "how bout them cowboys"] },
-      { "text": "Kansas City Chiefs", "points": 18, "accept": ["kansas city chiefs", "chiefs", "kansas city", "kc", "kc chiefs", "kansas", "chiefs kingdom", "kansas chiefs"] },
-      { "text": "Philadelphia Eagles", "points": 14, "accept": ["philadelphia eagles", "eagles", "philadelphia", "philly", "philly eagles", "the birds", "fly eagles fly", "phila"] },
-      { "text": "New England Patriots", "points": 12, "accept": ["new england patriots", "patriots", "pats", "new england", "ne patriots", "boston", "boston patriots", "the pats", "patriot"] },
-      { "text": "Green Bay Packers", "points": 10, "accept": ["green bay packers", "packers", "green bay", "greenbay", "gb packers", "cheeseheads", "cheese heads", "the pack", "greenbay packers"] },
-      { "text": "Pittsburgh Steelers", "points": 9, "accept": ["pittsburgh steelers", "steelers", "pittsburgh", "pittsburg", "steeler nation", "pitt", "stealers", "pittsburg steelers", "black and gold"] },
-      { "text": "San Francisco 49ers", "points": 8, "accept": ["san francisco 49ers", "49ers", "49 ers", "niners", "san francisco", "sf", "sf 49ers", "forty niners", "fortyniners", "san fran", "49"] },
-      { "text": "New York Giants", "points": 5, "accept": ["new york giants", "giants", "ny giants", "nyg", "big blue", "g men", "gmen", "nygiants"] }
+      {
+        "text": "Wear a lucky jersey",
+        "points": 35,
+        "accept": [
+          "jersey",
+          "lucky outfit",
+          "shirt"
+        ]
+      },
+      {
+        "text": "Sit in the same seat",
+        "points": 25,
+        "accept": [
+          "lucky seat",
+          "same spot"
+        ]
+      },
+      {
+        "text": "Follow a pregame ritual",
+        "points": 17,
+        "accept": [
+          "pregame routine",
+          "ritual"
+        ]
+      },
+      {
+        "text": "Refuse to say the team will win",
+        "points": 14,
+        "accept": [
+          "avoid a jinx",
+          "dont jinx it"
+        ]
+      },
+      {
+        "text": "Carry a lucky charm",
+        "points": 9,
+        "accept": [
+          "lucky charm"
+        ]
+      }
     ]
   },
   {
     "id": "game-day",
-    "name": "Game Day Party",
+    "name": "Game Day Snacks",
     "emoji": "📺",
-    "question": "Name something you need for a game-day watch party.",
+    "question": "Name a food that disappears fast at a game-day watch party.",
     "answers": [
-      { "text": "Big Screen TV", "points": 22, "accept": ["tv", "television", "big tv", "big screen", "big screen tv", "projector", "screen", "flat screen", "the game", "remote", "cable", "streaming", "wifi", "tele", "sound system", "speakers"] },
-      { "text": "Chips & Dip", "points": 18, "accept": ["chips and dip", "chips dip", "chips", "dip", "salsa", "chips and salsa", "guacamole", "guac", "nachos", "queso", "doritos", "tortilla chips", "potato chips", "tostitos", "lays", "popcorn", "pretzels", "seven layer dip", "chips and guac"] },
-      { "text": "Pizza & Wings", "points": 16, "accept": ["pizza and wings", "pizza wings", "pizza", "wings", "chicken wings", "buffalo wings", "hot wings", "dominos", "burgers", "hot dogs", "sliders", "pizza hut", "papa johns", "costco pizza", "wingstop", "tandoori wings", "paneer pizza"] },
-      { "text": "Samosas & Desi Snacks", "points": 14, "accept": ["samosas and desi snacks", "samosa", "somosa", "samose", "pakora", "pakoda", "bhajia", "bhajiya", "chaat", "chevdo", "chivda", "indian snacks", "desi snacks", "indian food", "dhokla", "pani puri", "bhel", "bhel puri", "namkeen", "farsan", "vada pav", "pav bhaji", "kachori", "litti chokha", "chutney"] },
-      { "text": "Cold Drinks", "points": 12, "accept": ["cold drinks", "drinks", "soda", "pop", "coke", "pepsi", "sprite", "beer", "thums up", "limca", "water", "juice", "beverages", "alcohol", "soft drinks", "cooler", "ice", "lassi", "wine", "whiskey", "mango lassi", "nimbu pani", "gatorade"] },
-      { "text": "Team Jersey", "points": 8, "accept": ["team jersey", "jersey", "team shirt", "team gear", "team colors", "hat", "cap", "t shirt", "tshirt", "fan gear", "face paint", "foam finger", "flag", "hoodie", "merch", "uniform"] },
-      { "text": "Friends & Family", "points": 5, "accept": ["friends and family", "friends", "family", "people", "guests", "cousins", "fans", "company", "buddies", "crowd", "uncles", "aunties", "family and friends", "neighbors", "friends family"] },
-      { "text": "Chai", "points": 5, "accept": ["chai", "tea", "masala chai", "cha", "chaa", "chaha", "chai tea", "indian tea", "garam chai", "hot tea", "adrak chai", "ginger tea", "coffee"] }
+      {
+        "text": "Pizza",
+        "points": 26,
+        "accept": []
+      },
+      {
+        "text": "Chicken wings",
+        "points": 22,
+        "accept": [
+          "wings",
+          "buffalo wings"
+        ]
+      },
+      {
+        "text": "Chips and dip",
+        "points": 17,
+        "accept": [
+          "chips",
+          "dip"
+        ]
+      },
+      {
+        "text": "Nachos",
+        "points": 13,
+        "accept": []
+      },
+      {
+        "text": "Sliders",
+        "points": 10,
+        "accept": [
+          "mini burgers",
+          "burgers"
+        ]
+      },
+      {
+        "text": "Popcorn",
+        "points": 7,
+        "accept": []
+      },
+      {
+        "text": "Cookies",
+        "points": 5,
+        "accept": []
+      }
     ]
   }
 ]

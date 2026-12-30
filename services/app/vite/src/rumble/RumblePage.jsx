@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CATEGORIES, GROUPS } from './categories.js';
-import { MAX_MISSES, endRound, guess, newGame, startRound } from './game.js';
+import { MAX_MISSES, activeTeam, buzzIn, endRound, guess, newGame, setControl, startRound } from './game.js';
+import RumbleFinal, { FinalSetup } from './RumbleFinal.jsx';
 import './rumble.css';
 
-export const TITLE = 'Engineer Family Rumble';
-const SAVE_KEY = 'ef-rumble-v1';
+export const TITLE = 'Rangoli Rumble';
+const SAVE_KEY = 'ef-rumble-v2';
+const LEGACY_SAVE_KEY = 'ef-rumble-v1';
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (saved?.names?.length === 2 && saved.scores?.length === 2 && saved.played
       && (!saved.round || CATEGORIES.some((c) => c.id === saved.round.id))) return saved;
+
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_SAVE_KEY));
+    if (legacy?.names?.length === 2 && legacy.scores?.length === 2 && legacy.played) {
+      return { ...newGame(legacy.names), scores: legacy.scores, played: legacy.played };
+    }
   } catch {
     // Unreadable or blocked storage: start fresh.
   }
@@ -20,7 +27,7 @@ function load() {
 
 let audio;
 function play(kind) {
-  const tunes = { hit: [523, 659, 784], miss: [220, 165], win: [523, 659, 784, 1047] };
+  const tunes = { buzz: [330], hit: [523, 659, 784], miss: [220, 165], win: [523, 659, 784, 1047] };
   if (!tunes[kind]) return;
   try {
     audio ??= new AudioContext();
@@ -69,19 +76,20 @@ function Scores({ state, setState, active }) {
   );
 }
 
-function Picker({ state, setState }) {
+function Picker({ state, setState, reset }) {
+  const [choosingFinal, setChoosingFinal] = useState(false);
   const playedCount = Object.keys(state.played).length;
   const [a, b] = state.scores;
   const over = playedCount === CATEGORIES.length;
-  const reset = () => {
-    if (window.confirm('Start a new game? Scores go back to 0.')) setState((s) => newGame(s.names));
-  };
+  if (choosingFinal && a !== b) {
+    return <FinalSetup state={state} setState={setState} close={() => setChoosingFinal(false)} />;
+  }
   return (
     <>
       <p className="rumble-status" role="status">
         {over
-          ? a === b ? "All 15 rounds done: it's a tie!" : `${state.names[a > b ? 0 : 1]} wins the Rumble!`
-          : `Round ${playedCount + 1} of ${CATEGORIES.length}. ${state.names[state.turn]}, pick a category.`}
+          ? a === b ? "All rounds played. It's a tie!" : `${state.names[a > b ? 0 : 1]} wins the Rumble!`
+          : `Round ${playedCount + 1} of ${CATEGORIES.length}. Pick a category.`}
       </p>
       {GROUPS.map((group) => (
         <section key={group.name}>
@@ -104,12 +112,116 @@ function Picker({ state, setState }) {
       <details className="rumble-help">
         <summary>How to play</summary>
         <p>
-          One team picks a category and types guesses for the hidden answers. Every board adds up to 100 points. Three
-          misses put out all three diyas, and the other team gets one guess to steal the points.
+          Pick a category, then buzz in. The first team gets the first guess. If it misses the top answer,
+          the other team gets a guess and the higher-ranked answer takes control. If both teams miss,
+          the first team keeps control. Three misses during play give the other team one guess to steal the pot.
+          Every board has 100 points.
         </p>
       </details>
-      <button type="button" className="rumble-quiet" onClick={reset}>New game</button>
+      <div className="rumble-actions">
+        {playedCount > 0 && a !== b && (
+          <button type="button" className="rumble-go"
+            onClick={() => {
+              if (over || window.confirm(`End regular play and send ${state.names[a > b ? 0 : 1]} to the final?`)) {
+                setChoosingFinal(true);
+              }
+            }}>
+            200-point final
+          </button>
+        )}
+        <button type="button" className="rumble-quiet" onClick={reset}>New game</button>
+      </div>
     </>
+  );
+}
+
+function HostControls({ state, setState, clearUndo }) {
+  const { names, scores, round } = state;
+  const canControl = round && round.phase !== 'done';
+
+  function updateScores(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const nextScores = ['score-0', 'score-1'].map((key) => Number(fields.get(key)));
+    if (!nextScores.every((score) => Number.isSafeInteger(score) && score >= 0)) return;
+    clearUndo?.();
+    setState((s) => ({ ...s, scores: nextScores }));
+  }
+
+  return (
+    <details className="rumble-host">
+      <summary>Host controls</summary>
+      {canControl && (
+        <>
+          <div className="rumble-actions">
+            {names.map((name, team) => (
+              <button key={team} type="button" className="rumble-quiet"
+                onClick={() => {
+                  clearUndo?.();
+                  setState((s) => setControl(s, team));
+                }}>
+                Give control to {name}
+              </button>
+            ))}
+          </div>
+          <div className="rumble-actions">
+            {names.map((name, team) => (
+              <button key={team} type="button" className="rumble-quiet"
+                onClick={() => {
+                  if (!window.confirm(`End the round and award ${round.pot} points to ${name}?`)) return;
+                  clearUndo?.();
+                  setState((s) => endRound(s, team));
+                }}>
+                End round · award pot to {name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <form className="rumble-score-edit" onSubmit={updateScores}>
+        {names.map((name, team) => (
+          <label key={team}>{name} total
+            <input key={scores[team]} name={`score-${team}`} type="number" min="0" step="1" required
+              max="99999" defaultValue={scores[team]} />
+          </label>
+        ))}
+        <button type="submit" className="rumble-quiet">Save scores</button>
+      </form>
+    </details>
+  );
+}
+
+function Buzzer({ names, onBuzz }) {
+  useEffect(() => {
+    function press(event) {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey
+        || event.target instanceof HTMLElement && (event.target.isContentEditable
+          || event.target.closest('input, textarea, select'))) return;
+      const team = ['ShiftLeft', 'ShiftRight'].indexOf(event.code);
+      if (team < 0) return;
+      event.preventDefault();
+      onBuzz(team);
+    }
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [onBuzz]);
+
+  return (
+    <div className="rumble-buzzer">
+      <p className="rumble-status" role="status">Buzz in for the first guess</p>
+      <div className="rumble-buzzer-buttons">
+        {names.map((name, team) => (
+          <button key={team} type="button"
+            onPointerDown={(event) => {
+              if (event.button === 0) onBuzz(team);
+            }}
+            onClick={() => onBuzz(team)}>
+            {name}
+            <small>{team === 0 ? 'Left Shift' : 'Right Shift'}</small>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -120,12 +232,20 @@ function Board({ state, setState }) {
   const { round } = state;
   const category = CATEGORIES.find((c) => c.id === round.id);
   const done = round.phase === 'done';
-  const guessing = round.phase === 'steal' ? 1 - round.team : round.team;
+  const waiting = round.phase === 'buzzer';
+  const guessing = activeTeam(round);
+  const lastBuzz = useRef(round.buzz);
+
+  useEffect(() => {
+    if (lastBuzz.current !== round.buzz && round.buzz !== null) play('buzz');
+    lastBuzz.current = round.buzz;
+  }, [round.buzz]);
 
   const submit = (event) => {
     event.preventDefault();
     if (!text.trim()) return;
     const next = guess(state, category, text);
+    if (next === state) return;
     play(next.round.phase === 'done' && next.round.note.kind === 'hit' ? 'win' : next.round.note.kind);
     setPrevious(next.round.note.kind === 'miss' ? state : null);
     setState(next);
@@ -140,7 +260,7 @@ function Board({ state, setState }) {
         <h2>{category.question}</h2>
       </div>
 
-      <ol className="rumble-board">
+      <ol className="rumble-board" style={{ '--board-rows': Math.ceil(category.answers.length / 2) }}>
         {category.answers.map((answer, i) => {
           const found = round.found.includes(i);
           const open = found || done;
@@ -163,7 +283,9 @@ function Board({ state, setState }) {
 
       <p className={`rumble-note ${round.note?.kind ?? ''}`} role="status">{round.note?.text ?? ' '}</p>
 
-      {done ? (
+      {waiting ? (
+        <Buzzer names={state.names} onBuzz={(team) => setState((s) => buzzIn(s, team))} />
+      ) : done ? (
         <div className="rumble-done">
           <p>{state.names[round.winner]} banks {round.pot} points.</p>
           <button type="button" className="rumble-go" autoFocus
@@ -176,7 +298,11 @@ function Board({ state, setState }) {
           <label htmlFor="rumble-guess">
             {round.phase === 'steal'
               ? `${state.names[guessing]}: one guess to steal ${round.pot} points`
-              : `${state.names[guessing]}, type an answer`}
+              : round.phase === 'face-off'
+                ? `${state.names[guessing]} buzzed first. Give the first answer.`
+                : round.phase === 'reply'
+                  ? `${state.names[guessing]}, give one answer to take control.`
+                  : `${state.names[guessing]} has control. Type an answer.`}
           </label>
           <div>
             <input id="rumble-guess" ref={input} value={text} onChange={(e) => setText(e.target.value)} autoFocus
@@ -193,24 +319,14 @@ function Board({ state, setState }) {
             Undo that miss
           </button>
         )}
-        {!done && round.found.length === 0 && round.misses === 0 && (
-          <>
-            <button type="button" className="rumble-quiet"
-              onClick={() => setState((s) => ({ ...s, round: { ...s.round, team: 1 - s.round.team } }))}>
-              Other team plays
-            </button>
-            <button type="button" className="rumble-quiet" onClick={() => setState((s) => ({ ...s, round: null }))}>
-              Back to categories
-            </button>
-          </>
-        )}
-        {!done && (
+        {waiting && (
           <button type="button" className="rumble-quiet"
-            onClick={() => window.confirm('End this round and show every answer?') && setState(endRound)}>
-            End round
+            onClick={() => setState((s) => ({ ...s, round: null }))}>
+            Back to categories
           </button>
         )}
       </div>
+      <HostControls state={state} setState={setState} clearUndo={() => setPrevious(null)} />
     </>
   );
 }
@@ -225,9 +341,17 @@ export default function RumblePage() {
     }
   }, [state]);
 
-  const { round } = state;
-  const active = !round ? state.turn : round.phase === 'done' ? round.winner
-    : round.phase === 'steal' ? 1 - round.team : round.team;
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = TITLE;
+    return () => { document.title = previousTitle; };
+  }, []);
+
+  const reset = () => {
+    if (window.confirm('Start a new game? Scores go back to 0.')) setState((s) => newGame(s.names));
+  };
+  const { round, final } = state;
+  const active = final ? final.team : activeTeam(round);
   return (
     <main className="page-shell rumble">
       <header className="rumble-head">
@@ -235,7 +359,16 @@ export default function RumblePage() {
         <h1>{TITLE}</h1>
       </header>
       <Scores state={state} setState={setState} active={active} />
-      {round ? <Board key={round.id} state={state} setState={setState} /> : <Picker state={state} setState={setState} />}
+      {final ? (
+        <RumbleFinal state={state} setState={setState} reset={reset} />
+      ) : round ? (
+        <Board key={round.id} state={state} setState={setState} />
+      ) : (
+        <>
+          <Picker state={state} setState={setState} reset={reset} />
+          <HostControls state={state} setState={setState} />
+        </>
+      )}
     </main>
   );
 }

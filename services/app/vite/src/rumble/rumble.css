@@ -31,7 +31,7 @@
 .rumble-question span { font-size: 2rem; }
 .rumble-question h2 { font-size: clamp(1.2rem, 3.6vw, 1.8rem); margin: 0.5rem 0; }
 .rumble-board { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(4, auto); grid-auto-flow: column; gap: 0.6rem; }
+  grid-template-rows: repeat(var(--board-rows), auto); grid-auto-flow: column; gap: 0.6rem; }
 .rumble-answer { display: flex; align-items: center; gap: 0.8rem; min-height: 58px; padding: 0.4rem 1rem 0.4rem 0.5rem;
   border-radius: 30px 8px 8px 30px; background: var(--plum); color: #fff8e8; }
 .rumble-answer.open { background: #eadfd3; color: var(--muted); }
@@ -73,3 +73,33 @@
   .rumble-answer b { font-size: 1.05rem; }
 }
 @media (prefers-reduced-motion: reduce) { .rumble-answer.found { animation: none; } }
+
+.rumble-buzzer { text-align: center; }
+.rumble-buzzer-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.rumble-buzzer-buttons button { min-height: 84px; border: 0; border-radius: 14px; padding: 0.8rem;
+  background: var(--rose); color: #fff; font-weight: 700; overflow-wrap: anywhere; touch-action: manipulation; }
+.rumble-buzzer-buttons button:nth-child(2) { background: var(--leaf); }
+.rumble-buzzer-buttons small { display: block; margin-top: 0.3rem; font-weight: 400; }
+
+.rumble-host { margin-top: 1rem; }
+.rumble-host summary { cursor: pointer; font-weight: 600; }
+.rumble-score-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-top: 0.75rem; }
+.rumble-score-edit input { display: block; width: 7rem; margin-top: 0.25rem; }
+.rumble-final { padding-bottom: 1rem; }
+.rumble-fields { display: grid; gap: 0.65rem; max-width: 38rem; }
+.rumble-fields label { display: grid; gap: 0.25rem; font-weight: 600; }
+.rumble-fields input, .rumble-fields select, .rumble-score-edit input { min-width: 0; padding: 0.45rem 0.6rem;
+  border: 1px solid var(--plum); border-radius: 8px; background: var(--surface-strong); color: var(--text); font: inherit; }
+.rumble-fields input[aria-invalid="true"] { border-color: var(--rose); }
+.rumble-fields small { color: var(--rose); }
+.rumble-fields button { justify-self: start; }
+.rumble-fields button:disabled { opacity: 0.65; cursor: default; }
+.rumble-fields p { margin: 0; }
+.rumble-clock { position: sticky; top: 0; justify-self: start; border-radius: 8px;
+  padding: 0.2rem 0.6rem; background: var(--plum); color: #fff; font-size: 1.4rem; font-weight: 700; }
+.rumble-final-results { overflow-x: auto; margin: 0.8rem 0; }
+.rumble-final-results table { width: 100%; border-collapse: collapse; }
+.rumble-final-results th, .rumble-final-results td { padding: 0.45rem; border-bottom: 1px solid var(--border);
+  text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rumble-final-results small { display: block; }
+@media (pointer: coarse) { .rumble-buzzer-buttons small { display: none; } }
